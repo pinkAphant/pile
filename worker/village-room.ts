@@ -12,7 +12,6 @@ import type {
   SnapshotMessage,
   Vec3,
 } from "../shared/protocol";
-import { getBotSecret } from "./env";
 
 interface ConnectionMeta {
   role: BotRole;
@@ -57,6 +56,117 @@ type PileRow = {
 const VALID_ROLES = new Set<BotRole>(["player", "wizard", "parts", "assembler"]);
 const MAX_PILE_ROWS = 240;
 
+interface WorkshopSeedRecipe {
+  readonly slug: string;
+  readonly tale: string;
+  readonly whisper: string;
+  readonly artifactUrl: string;
+  readonly parts: ReadonlyArray<{
+    readonly partId: string;
+    readonly label: string;
+    readonly glbUrl: string;
+    readonly sizeMeters: Vec3;
+    readonly position: Vec3;
+  }>;
+}
+
+const WORKSHOP_SEED_RECIPES: readonly WorkshopSeedRecipe[] = [
+  {
+    slug: "v8-kettle-scooter",
+    tale: "A supercharged V8 rambutan kettle cart with a hydraulic drift handbrake.",
+    whisper: "Supercharged V8 Kettle Scooter",
+    artifactUrl: "/models/mng_mango_crate_scooter.glb",
+    parts: [
+      {
+        partId: "v8-blower",
+        label: "Supercharged V8 Blower",
+        glbUrl: "/models/engine_blower_supercharged_v8.glb",
+        sizeMeters: [0.68, 0.58, 0.72],
+        position: [-1.15, 2.85, -0.85],
+      },
+      {
+        partId: "kettle-boiler",
+        label: "Rambutan Kettle Boiler",
+        glbUrl: "/models/rmb_rambutan_kettle_grill.glb",
+        sizeMeters: [0.62, 0.74, 0.62],
+        position: [0.0, 2.85, -1.85],
+      },
+      {
+        partId: "drift-handbrake",
+        label: "Hydraulic Drift Handbrake",
+        glbUrl: "/models/part_hydraulic_drift_handbrake.glb",
+        sizeMeters: [0.36, 0.48, 0.52],
+        position: [1.15, 2.85, -0.85],
+      },
+    ],
+  },
+  {
+    slug: "clockwork-vespa",
+    tale: "A clockwork crimson scooter driven by chattering brass teeth and a skull carburetor.",
+    whisper: "Clockwork Crimson Vespa",
+    artifactUrl: "/models/pom_crimson_vespa_scooter.glb",
+    parts: [
+      {
+        partId: "clockwork-box",
+        label: "Clockwork Music Gearbox",
+        glbUrl: "/models/pom_clockwork_music_box.glb",
+        sizeMeters: [0.48, 0.44, 0.48],
+        position: [-1.15, 2.85, -0.9],
+      },
+      {
+        partId: "chatter-cam",
+        label: "Chattering Brass Teeth",
+        glbUrl: "/models/windup_chattering_teeth.glb",
+        sizeMeters: [0.42, 0.38, 0.44],
+        position: [0.0, 2.85, -1.9],
+      },
+      {
+        partId: "skull-carb",
+        label: "Brass Skull Carburetor",
+        glbUrl: "/models/ashtray_skull_brass.glb",
+        sizeMeters: [0.44, 0.36, 0.46],
+        position: [1.15, 2.85, -0.9],
+      },
+    ],
+  },
+  {
+    slug: "espresso-hover",
+    tale: "An espresso-pressurized crimson hover scooter with a glass beaker condenser and V8 blower.",
+    whisper: "Espresso Hover Drift Scooter",
+    artifactUrl: "/models/rmb_crimson_hover_scooter.glb",
+    parts: [
+      {
+        partId: "espresso-lever",
+        label: "Espresso Pressure Lever",
+        glbUrl: "/models/pom_crimson_espresso_lever.glb",
+        sizeMeters: [0.48, 0.62, 0.52],
+        position: [-1.15, 2.85, -0.85],
+      },
+      {
+        partId: "beaker-condenser",
+        label: "Glass Beaker Condenser",
+        glbUrl: "/models/bong_beaker_base.glb",
+        sizeMeters: [0.38, 0.58, 0.38],
+        position: [0.0, 2.85, -1.85],
+      },
+      {
+        partId: "v8-core",
+        label: "Supercharged V8 Core",
+        glbUrl: "/models/engine_blower_supercharged_v8.glb",
+        sizeMeters: [0.68, 0.58, 0.72],
+        position: [1.15, 2.85, -0.85],
+      },
+    ],
+  },
+];
+
+function findWorkshopRecipe(roundId: string): WorkshopSeedRecipe | undefined {
+  for (const r of WORKSHOP_SEED_RECIPES) {
+    if (roundId.startsWith(`r-workshop-${r.slug}`)) return r;
+  }
+  return undefined;
+}
+
 function parseRole(raw: string | null): BotRole {
   if (raw && VALID_ROLES.has(raw as BotRole)) {
     return raw as BotRole;
@@ -77,7 +187,7 @@ function sanitizeId(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 80);
 }
 
-function deterministicDropPos(seed: string, fallbackY = 3.2): Vec3 {
+function deterministicDropPos(seed: string, fallbackY = 3.4): Vec3 {
   let h = 2166136261;
   for (let i = 0; i < seed.length; i++) {
     h ^= seed.charCodeAt(i);
@@ -88,7 +198,7 @@ function deterministicDropPos(seed: string, fallbackY = 3.2): Vec3 {
   return [
     Number((Math.cos(angle) * radius).toFixed(3)),
     fallbackY,
-    Number((2.4 + Math.sin(angle) * radius).toFixed(3)),
+    Number((-1.4 + Math.sin(angle) * radius).toFixed(3)),
   ];
 }
 
@@ -160,27 +270,15 @@ export class VillageRoom extends Server<Env> {
     this.ensureSchema();
   }
 
-  private verifyBotAuth(request: Request, role: BotRole): boolean {
-    if (role === "player") return true;
-    const secret = getBotSecret(this.env);
-    if (!secret) return true;
-    const url = new URL(request.url);
-    const headerSecret = request.headers.get("X-Bot-Secret");
-    const querySecret = url.searchParams.get("token");
-    return headerSecret === secret || querySecret === secret;
-  }
-
   onConnect(connection: Connection, ctx: ConnectionContext): void {
     this.ensureSchema();
     const url = new URL(ctx.request.url);
     const role = parseRole(url.searchParams.get("role"));
 
-    if (!this.verifyBotAuth(ctx.request, role)) {
-      connection.close(1008, "Unauthorized bot role");
-      return;
-    }
-
     connection.setState({ role });
+    if (role === "player") {
+      this.ensureInitialWorkshopSeed();
+    }
     const snapshot = this.buildSnapshot(role);
     connection.send(JSON.stringify(snapshot));
   }
@@ -214,7 +312,18 @@ export class VillageRoom extends Server<Env> {
 
     if (request.method === "GET" && url.pathname.endsWith("/state")) {
       const role = parseRole(url.searchParams.get("role"));
+      if (role === "player") {
+        this.ensureInitialWorkshopSeed();
+      }
       return Response.json(this.buildSnapshot(role));
+    }
+
+    if (request.method === "POST" && url.pathname.endsWith("/seed")) {
+      if (url.searchParams.get("reset") === "1") {
+        this.ctx.storage.sql.exec("DELETE FROM pile_items; DELETE FROM round_parts; DELETE FROM rounds;");
+      }
+      const seeded = this.seedWorkshopRound(true);
+      return Response.json({ ok: true, round: seeded }, { status: 200 });
     }
 
     if (request.method === "POST" && url.pathname.endsWith("/event")) {
@@ -335,6 +444,164 @@ export class VillageRoom extends Server<Env> {
     return this.ctx.storage.sql
       .exec<PartRow>("SELECT * FROM round_parts WHERE round_id = ? ORDER BY rowid ASC", roundId)
       .toArray();
+  }
+
+  private ensureInitialWorkshopSeed(): void {
+    const countRow = this.ctx.storage.sql
+      .exec<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM rounds")
+      .one();
+    if (countRow.cnt === 0) {
+      this.seedWorkshopRound(false);
+    }
+  }
+
+  private seedWorkshopRound(broadcast: boolean): RoundSummary {
+    const countRow = this.ctx.storage.sql
+      .exec<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM rounds")
+      .one();
+    const recipe = WORKSHOP_SEED_RECIPES[countRow.cnt % WORKSHOP_SEED_RECIPES.length]!;
+    const roundId = `r-workshop-${recipe.slug}-${countRow.cnt + 1}`;
+    const createdAt = Date.now();
+
+    this.ctx.storage.sql.exec("DELETE FROM pile_items WHERE kind = 'part'");
+    this.ctx.storage.sql.exec(
+      `INSERT INTO rounds (id, tale, whisper, status, expected_parts, artifact_key, artifact_url, created_at)
+       VALUES (?, ?, ?, 'eating', ?, NULL, NULL, ?)`,
+      roundId,
+      recipe.tale,
+      recipe.whisper,
+      recipe.parts.length,
+      createdAt
+    );
+
+    const summary: RoundSummary = {
+      id: roundId,
+      tale: recipe.tale,
+      whisper: recipe.whisper,
+      status: "eating",
+      expectedParts: recipe.parts.length,
+      artifactKey: null,
+      artifactUrl: null,
+      createdAt,
+    };
+
+    if (broadcast) {
+      const redacted: RoundSummary = { ...summary, tale: "" };
+      this.broadcastToRoles((r) => ({
+        type: "round_started",
+        round: r === "assembler" ? redacted : summary,
+      }));
+    }
+
+    for (const p of recipe.parts) {
+      this.ctx.storage.sql.exec(
+        `INSERT OR REPLACE INTO round_parts
+         (round_id, part_id, label, glb_key, glb_url, size_json, eaten, eaten_at, transform_json)
+         VALUES (?, ?, ?, ?, ?, ?, 0, NULL, NULL)`,
+        roundId,
+        p.partId,
+        p.label,
+        p.glbUrl,
+        p.glbUrl,
+        JSON.stringify(p.sizeMeters)
+      );
+
+      const pileId = `part:${roundId}:${p.partId}`;
+      const rotation = deterministicRot(pileId);
+      this.ctx.storage.sql.exec(
+        `INSERT OR REPLACE INTO pile_items
+         (id, kind, round_id, part_id, label, glb_url, compound_json, position_json, rotation_json, scale, created_at)
+         VALUES (?, 'part', ?, ?, ?, ?, NULL, ?, ?, 1.0, ?)`,
+        pileId,
+        roundId,
+        p.partId,
+        p.label,
+        p.glbUrl,
+        JSON.stringify(p.position),
+        JSON.stringify(rotation),
+        createdAt
+      );
+
+      if (broadcast) {
+        const part: RoundPart = {
+          roundId,
+          partId: p.partId,
+          label: p.label,
+          glbKey: p.glbUrl,
+          glbUrl: p.glbUrl,
+          sizeMeters: p.sizeMeters,
+          eaten: false,
+        };
+        const pileItem: PersistentPileItem = {
+          id: pileId,
+          kind: "part",
+          roundId,
+          partId: p.partId,
+          label: p.label,
+          glbUrl: p.glbUrl,
+          position: p.position,
+          rotation,
+          scale: 1.0,
+          createdAt,
+        };
+        this.broadcastToRoles(() => ({
+          type: "part_dropped",
+          part,
+          pileItem,
+        }));
+      }
+    }
+
+    return summary;
+  }
+
+  private hasConnectedAssembler(): boolean {
+    for (const conn of this.getConnections<ConnectionMeta>()) {
+      if (conn.state?.role === "assembler") return true;
+    }
+    return false;
+  }
+
+  private maybeTriggerAssemble(roundId: string): boolean {
+    const round = this.getRound(roundId);
+    if (!round || round.status !== "eating") return false;
+    const allParts = this.getRoundParts(round.id);
+    if (allParts.length === 0 || allParts.length < round.expected_parts) return false;
+    const eatenCount = allParts.filter((p) => p.eaten === 1).length;
+    if (eatenCount < allParts.length) return false;
+
+    this.ctx.storage.sql.exec("UPDATE rounds SET status = 'assembling' WHERE id = ?", round.id);
+    const assembleParts = allParts.map((p) => ({
+      partId: p.part_id,
+      label: p.label,
+      glbUrl: p.glb_url,
+      sizeMeters: parseJson<Vec3>(p.size_json, [0.4, 0.4, 0.4]),
+    }));
+    this.broadcastToRoles(() => ({
+      type: "assemble_request",
+      roundId: round.id,
+      whisper: round.whisper,
+      parts: assembleParts,
+    }));
+
+    // Built-in Scrap Blacksmith auto-assembly for seeded workshop rounds when no external assembler WS is attached
+    const seededRecipe = findWorkshopRecipe(round.id);
+    if (seededRecipe && !this.hasConnectedAssembler()) {
+      const transforms: PartTransform[] = allParts.map((p, idx) => ({
+        partId: p.part_id,
+        position: [0, idx * 0.25, 0],
+        quaternion: [0, 0, 0, 1],
+        scale: [1, 1, 1],
+      }));
+      this.handleEvent("assembler", {
+        type: "assembly_ready",
+        roundId: round.id,
+        transforms,
+        artifactUrl: seededRecipe.artifactUrl,
+      });
+    }
+
+    return true;
   }
 
   private pruneOldPileIfNeeded(): void {
@@ -519,6 +786,7 @@ export class VillageRoom extends Server<Env> {
         const parts = this.getRoundParts(round.id);
         if (round.status === "making_parts" && parts.length >= round.expected_parts) {
           this.ctx.storage.sql.exec("UPDATE rounds SET status = 'eating' WHERE id = ?", round.id);
+          this.maybeTriggerAssemble(round.id);
         }
 
         return { ok: true, data: { part, pileItem } };
@@ -542,8 +810,17 @@ export class VillageRoom extends Server<Env> {
             parts.length,
             round.id
           );
+          this.maybeTriggerAssemble(round.id);
         }
-        return { ok: true, data: { roundId: round.id, status: "eating", count: parts.length } };
+        const updated = this.getRound(round.id);
+        return {
+          ok: true,
+          data: {
+            roundId: round.id,
+            status: updated?.status ?? "eating",
+            count: parts.length,
+          },
+        };
       }
 
       case "slop_yeeted": {
@@ -630,7 +907,10 @@ export class VillageRoom extends Server<Env> {
 
         const allParts = this.getRoundParts(round.id);
         const eatenCount = allParts.filter((p) => p.eaten === 1).length;
-        const totalCount = allParts.length;
+        const totalCount =
+          round.status === "making_parts"
+            ? Math.max(allParts.length, round.expected_parts)
+            : allParts.length;
 
         this.broadcastToRoles(() => ({
           type: "part_eaten",
@@ -640,21 +920,7 @@ export class VillageRoom extends Server<Env> {
           totalCount,
         }));
 
-        if (totalCount > 0 && eatenCount === totalCount) {
-          this.ctx.storage.sql.exec("UPDATE rounds SET status = 'assembling' WHERE id = ?", round.id);
-          const assembleParts = allParts.map((p) => ({
-            partId: p.part_id,
-            label: p.label,
-            glbUrl: p.glb_url,
-            sizeMeters: parseJson<Vec3>(p.size_json, [0.4, 0.4, 0.4]),
-          }));
-          this.broadcastToRoles(() => ({
-            type: "assemble_request",
-            roundId: round.id,
-            whisper: round.whisper,
-            parts: assembleParts,
-          }));
-        }
+        this.maybeTriggerAssemble(round.id);
 
         return { ok: true, data: { roundId: round.id, partId: target.part_id, eatenCount, totalCount } };
       }
@@ -678,6 +944,7 @@ export class VillageRoom extends Server<Env> {
         }
 
         const partById = new Map(allParts.map((p) => [p.part_id, p]));
+        const seenPartIds = new Set<string>();
         const validTransforms: PartTransform[] = [];
         for (const t of msg.transforms) {
           if (!partById.has(t.partId)) {
@@ -687,6 +954,14 @@ export class VillageRoom extends Server<Env> {
               error: `Assembler referenced unknown partId ${t.partId} for round ${round.id}.`,
             };
           }
+          if (seenPartIds.has(t.partId)) {
+            return {
+              ok: false,
+              status: 400,
+              error: `Duplicate transform for partId ${t.partId} in round ${round.id}.`,
+            };
+          }
+          seenPartIds.add(t.partId);
           validTransforms.push(t);
           this.ctx.storage.sql.exec(
             "UPDATE round_parts SET transform_json = ? WHERE round_id = ? AND part_id = ?",
@@ -718,7 +993,7 @@ export class VillageRoom extends Server<Env> {
         const artifactKey = msg.artifactKey ?? null;
         const createdAt = Date.now();
         const pileId = `artifact:${round.id}`;
-        const position = deterministicDropPos(pileId, 1.8);
+        const position = deterministicDropPos(pileId, 2.45);
         const rotation: Vec3 = [0, 0, 0];
 
         this.ctx.storage.sql.exec(

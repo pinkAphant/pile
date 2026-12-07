@@ -102,12 +102,16 @@ export function connectVillageRoom(callbacks: RoomCallbacks): () => void {
       }
       case "part_eaten": {
         roundParts.value = roundParts.value.map((p) =>
-          p.roundId === msg.roundId && p.partId === msg.partId ? { ...p, eaten: true } : p
+          p.roundId === msg.roundId && p.partId === msg.partId ? { ...p, eaten: true } : p,
         );
         if (activeRound.value && activeRound.value.id === msg.roundId) {
+          const allDropped = activeRound.value.status === "eating";
           activeRound.value = {
             ...activeRound.value,
-            status: msg.totalCount > 0 && msg.eatenCount >= msg.totalCount ? "assembling" : "eating",
+            status:
+              allDropped && msg.totalCount > 0 && msg.eatenCount >= msg.totalCount
+                ? "assembling"
+                : activeRound.value.status,
           };
         }
         callbacks.onPartEaten(msg);
@@ -166,4 +170,11 @@ export function sendGoblinEat(roundId: string, partId: string): void {
     partId,
   };
   activeSocket.send(JSON.stringify(msg));
+}
+
+export async function requestNextWorkshopRound(): Promise<void> {
+  const room = getRoomId();
+  await fetch(`/api/rooms/${encodeURIComponent(room)}/seed`, {
+    method: "POST",
+  }).catch(() => undefined);
 }

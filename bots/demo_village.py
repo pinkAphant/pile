@@ -1,26 +1,29 @@
 #!/usr/bin/env python3
 """End-to-end reference bot runner for the pile village telephone loop.
 
-Runs three isolated bot roles against a running pile Worker:
+Runs three isolated bot roles against a running pile Worker (local or Cloudflare production):
 1. Wizard: emits a tale and a telephone whisper.
-2. Parts Maker: generates N disconnected .glb parts and yeets them to R2 + DO.
+2. Parts Maker: generates multi-part PBR CAD .glb components and yeets them to R2 + DO.
 3. Assembler: waits until Potato Goblin eats every part, receives ONLY the
-   whisper + swallowed part labels/bounds, and returns rigid transforms so
-   Potato Goblin coughs out the assembled artifact onto the persistent pile.
+   whisper + swallowed part labels/bounds, and returns rover chassis transforms so
+   Potato Goblin coughs out a driveable 4-wheel @pinkaphant/kolmo <Vehicle> contraption.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import math
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any
 
-from make_sample_glb import make_box_glb, make_pyramid_glb
+from make_sample_glb import (
+    make_brass_turret_glb,
+    make_copper_boiler_glb,
+    make_wheel_bogie_glb,
+)
 
 
 def request_json(
@@ -30,9 +33,10 @@ def request_json(
     body: bytes | None = None,
     headers: dict[str, str] | None = None,
 ) -> tuple[int, Any]:
-    req = urllib.request.Request(url, data=body, method=method, headers=headers or {})
+    merged_headers = {"User-Agent": "pile-village-bot/1.0", **(headers or {})}
+    req = urllib.request.Request(url, data=body, method=method, headers=merged_headers)
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with urllib.request.urlopen(req, timeout=20) as resp:
             raw = resp.read().decode("utf-8")
             return resp.status, json.loads(raw) if raw else {}
     except urllib.error.HTTPError as exc:
@@ -41,10 +45,9 @@ def request_json(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run a sample village round against pile.")
+    parser = argparse.ArgumentParser(description="Run a village telephone round against pile.")
     parser.add_argument("--base-url", default="http://127.0.0.1:5179", help="Worker base URL")
     parser.add_argument("--room", default="village", help="Room name")
-    parser.add_argument("--secret", default="dev-goblin-secret", help="BOT_SECRET value")
     parser.add_argument(
         "--auto-eat",
         action="store_true",
@@ -53,18 +56,16 @@ def main() -> None:
     parser.add_argument(
         "--slop",
         action="store_true",
-        help="Also yeet one extra non-round slop mesh onto the permanent pile",
+        help="Also yeet one extra non-round CAD part onto the permanent workshop pile",
     )
     args = parser.parse_args()
 
     base = args.base_url.rstrip("/")
     bot_headers = {
         "Content-Type": "application/json",
-        "X-Bot-Secret": args.secret,
     }
     round_id = f"r-{int(time.time())}"
 
-    # 1. Wizard Bot tells a tale + telephone whisper
     print(f"[wizard] Starting round {round_id} in room '{args.room}'...")
     _, started = request_json(
         f"{base}/api/rooms/{args.room}/event",
@@ -76,37 +77,43 @@ def main() -> None:
                 "event": {
                     "type": "wizard_tale",
                     "roundId": round_id,
-                    "tale": "A brass teapot that walks on three spoon legs whenever rain hits copper.",
-                    "whisper": "three-legged walking copper kettle",
-                    "expectedParts": 3,
+                    "tale": "A copper pressure-boiler rover rolling on twin forged wheel bogies with a whistling brass steam turret.",
+                    "whisper": "copper boiler steam rover",
+                    "expectedParts": 4,
                 },
             }
         ).encode("utf-8"),
     )
     print(f"[wizard] Round started: {started['round']['id']}")
 
-    # 2. Parts Maker Bot generates 3 disconnected .glb meshes and yeets them into R2
     specs = [
         (
-            "kettle-body",
-            "brass kettle hull",
-            (0.55, 0.42, 0.55),
-            make_box_glb((0.55, 0.42, 0.55), (0.76, 0.48, 0.21, 1.0), "kettle_body"),
-            (-0.9, 3.8, 2.2),
+            "copper-boiler",
+            "Copper Pressure Boiler",
+            (0.62, 0.62, 1.12),
+            make_copper_boiler_glb("copper_boiler"),
+            (-1.15, 3.2, -0.85),
         ),
         (
-            "spoon-leg",
-            "bent spoon leg",
-            (0.22, 0.58, 0.22),
-            make_box_glb((0.22, 0.58, 0.22), (0.62, 0.66, 0.70, 1.0), "spoon_leg"),
-            (0.8, 4.1, 2.6),
+            "front-bogie",
+            "Front Wheel Bogie",
+            (0.90, 0.44, 0.44),
+            make_wheel_bogie_glb("front_bogie"),
+            (1.15, 3.3, -0.85),
         ),
         (
-            "spire-lid",
-            "mossy whistle lid",
-            (0.42, 0.38, 0.42),
-            make_pyramid_glb(0.24, 0.38, 6, (0.48, 0.67, 0.27, 1.0), "spire_lid"),
-            (0.0, 4.5, 3.1),
+            "rear-bogie",
+            "Rear Wheel Bogie",
+            (0.90, 0.44, 0.44),
+            make_wheel_bogie_glb("rear_bogie"),
+            (-0.65, 3.4, -1.85),
+        ),
+        (
+            "steam-turret",
+            "Brass Whistle Turret",
+            (0.40, 0.62, 0.40),
+            make_brass_turret_glb("steam_turret"),
+            (0.65, 3.5, -1.85),
         ),
     ]
 
@@ -126,21 +133,19 @@ def main() -> None:
             method="POST",
             headers={
                 "Content-Type": "model/gltf-binary",
-                "X-Bot-Secret": args.secret,
             },
             body=glb_bytes,
         )
         print(f"[parts] Yeeted {part_id} -> {yeet_res['url']} ({yeet_res['bytes']} bytes)")
 
     if args.slop:
-        slop_glb = make_pyramid_glb(0.32, 0.55, 4, (0.76, 0.36, 0.21, 1.0), "stray_slop")
-        qs = urllib.parse.urlencode({"kind": "slop", "label": "stray goblin slop", "pos": "1.6,5.2,2.4"})
+        slop_glb = make_brass_turret_glb("spare_brass_valve")
+        qs = urllib.parse.urlencode({"kind": "slop", "label": "Spare Brass Valve", "pos": "2.4,3.8,2.6"})
         _, slop_res = request_json(
             f"{base}/api/rooms/{args.room}/yeet?{qs}",
             method="POST",
             headers={
                 "Content-Type": "model/gltf-binary",
-                "X-Bot-Secret": args.secret,
             },
             body=slop_glb,
         )
@@ -165,7 +170,6 @@ def main() -> None:
             )
             print(f"[goblin] Ate {part_id} ({eat_res['eatenCount']}/{eat_res['totalCount']})")
 
-    # 3. Assembler Bot polls state as role=assembler (never sees Wizard's full tale)
     print("[assembler] Waiting for Potato Goblin to eat all round pieces...")
     while True:
         _, state = request_json(
@@ -180,20 +184,25 @@ def main() -> None:
             break
         time.sleep(0.5)
 
-    # Assemble stacked transforms around origin
+    pose_by_id = {
+        "copper-boiler": ([0.0, 0.34, 0.0], [0.0, 0.0, 0.0, 1.0], [1.0, 1.0, 1.0]),
+        "front-bogie": ([0.0, 0.0, 0.36], [0.0, 0.0, 0.0, 1.0], [1.0, 1.0, 1.0]),
+        "rear-bogie": ([0.0, 0.0, -0.36], [0.0, 0.0, 0.0, 1.0], [1.0, 1.0, 1.0]),
+        "steam-turret": ([0.0, 0.72, -0.06], [0.0, 0.0, 0.0, 1.0], [1.0, 1.0, 1.0]),
+    }
+
     transforms = []
-    y_cursor = -0.15
     for idx, part in enumerate(eaten_parts):
-        angle = idx * 0.45
+        pid = part["partId"]
+        pos, quat, scl = pose_by_id.get(pid, ([0.0, idx * 0.28, 0.0], [0.0, 0.0, 0.0, 1.0], [1.0, 1.0, 1.0]))
         transforms.append(
             {
-                "partId": part["partId"],
-                "position": [0.0 if idx == 0 else math.cos(angle) * 0.16, y_cursor, 0.0],
-                "quaternion": [0.0, math.sin(angle * 0.5), 0.0, math.cos(angle * 0.5)],
-                "scale": [1.0, 1.0, 1.0],
+                "partId": pid,
+                "position": pos,
+                "quaternion": quat,
+                "scale": scl,
             }
         )
-        y_cursor += 0.28
 
     _, cough_res = request_json(
         f"{base}/api/rooms/{args.room}/event",
@@ -210,7 +219,7 @@ def main() -> None:
             }
         ).encode("utf-8"),
     )
-    print(f"[assembler] Coughed artifact: {cough_res['pileItem']['id']} ({cough_res['round']['status']})")
+    print(f"[assembler] Coughed driveable contraption: {cough_res['pileItem']['id']} ({cough_res['round']['status']})")
 
 
 if __name__ == "__main__":

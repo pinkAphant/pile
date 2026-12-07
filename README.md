@@ -1,69 +1,64 @@
 # `pile`
 
-Multiplayer 3D Rapier physics sandbox and bot-driven telephone assembly game on Cloudflare Workers, PartyServer Durable Objects, and R2.
+Zero-chrome 3D physics workshop and bot-driven telephone vehicle compiler built on **`@pinkaphant/kolmo@0.24.2`**, **`@khr3/core@0.3.2`**, **`@khr3/roads`**, **`@khr3/c12@0.4.1`**, **`@pinkaphant/ecctrl@2.0.4-beta.14`**, **Koota ECS**, **Cloudflare Workers**, **PartyServer Durable Objects (`hibernate: true`, DO SQLite)**, and **Cloudflare R2**.
 
-## Architecture
+## How It Works
 
 ```text
-  Local Python Bots (Mac / Windows)        Browser Clients (R3F + Rapier + ecctrl)
-    │  HTTP / WebSocket + X-Bot-Secret       │  WebSocket (/parties/village-room/:room)
-    └────────────────────┬───────────────────┘
+  Sand3D / Python Bots (Mac / Windows)      Browser World (@pinkaphant/kolmo + @khr3/core)
+    │  HTTP / WebSocket                       │  WebSocket (/parties/village-room/:room)
+    └────────────────────┬────────────────────┘
                          ▼
          Cloudflare Worker (worker/index.ts)
            ├─ PUT/GET /artifacts/* ──► R2 Bucket (ARTIFACTS)
            └─ /parties/village-room/:room ──► VillageRoom DO (partyserver, hibernate: true, SQLite)
 ```
 
-- **Wizard Bot** (`role=wizard`): emits a tale, a telephone-mutated `whisper`, and `expectedParts`.
-- **Parts Bot** (`role=parts`): generates disconnected `.glb` meshes and uploads them to R2 via `POST /api/rooms/:room/yeet`.
-- **Potato Goblin Mouth Gate** (`role=player`): loose round pieces land in the pile; only pieces fed into Potato Goblin's mouth collider count toward the active round.
-- **Assembler Bot** (`role=assembler`): receives only `whisper` plus the swallowed part metadata (never the full tale) and returns rigid transforms so Potato Goblin coughs out the combined artifact onto the persistent pile.
-- **Persistent Pile**: coughed artifacts and stray bot slop remain in DO SQLite + R2 across reloads and rounds.
+1. **Workshop World (`src/worldLayout.ts`, `src/App.tsx`):**
+   - `@khr3/roads` closed-loop highway + sculpted heightfield terrain, `@khr3/c12` modular town with physical Rapier revolute-hinged doors, and Gerstner ocean `<Water>`.
+   - Playable rigged **Potato Goblin** (`<Actor view="tps">` + `<EcctrlAnimationStateController>` + 10 animations + forward mouth intake sensor).
+   - Rigged 73-bone workshop cast (`TurnipWizard`, `Teala`, `ScrapBlacksmith`), real `CubicWave` `sand3d` `KHR_physics_rigid_bodies` articulated props, `grove_pickup.glb` (`CLICK-CLACK` 3-stage doors + 20-byte `VehicleDamageTrait` dyadic $2^{-7}\mathbb{Z}^3$ crash crumple), crumpled `grove_sedan.glb` wreck (`rollDeterministicJunkWreck`), and `<Toolgun>` (`DecalRingMesh` BVH bullet decals + 2-stage laminated cobweb / Voronoi glass fracture).
+2. **Potato Goblin Mouth Gate & Driveable Cough-Out (`src/khrPileCompiler.ts`, `worker/village-room.ts`):**
+   - Every room starts seeded with a 3-part `CubicWave` `sand3d` round on gold rings in front of Potato Goblin (press `G` anytime for the next workshop recipe, or connect external `wizard` / `parts` / `assembler` bots).
+   - Walking Potato Goblin's mouth collider through every round part triggers `assemble_request` (with `tale` redacted for `assembler`).
+   - On `goblin_cough`, `@pinkaphant/kolmo/autorig` (`ingestPlayableGlb`) auto-rigs the coughed multi-part `.glb` into a live 4-wheel **`<Vehicle>`** (`EcctrlVehicle` + `ShapeCastWheel` + `Socket_DriverSeat` + 20-byte `VehicleDamageTrait`) right in front of Potato Goblin — press **`E`** to hop in and drive what he coughed out.
 
-## Stack
+## Controls
 
-- `three@0.184.0` + `@react-three/fiber` + `@react-three/drei`
-- `@react-three/rapier` (`<Physics timeStep="vary">`)
-- `@pinkaphant/ecctrl` (`<Ecctrl>`, `<EcctrlCameraControls>`, `<EcctrlAnimationStateController>`)
-- `@preact/signals-core`
-- Cloudflare Workers + `@cloudflare/vite-plugin` + `partyserver` (`VillageRoom` DO with SQLite) + R2 (`ARTIFACTS`)
+- `W A S D` / Arrows — Walk / Drive (`Shift` sprint/boost, `Space` jump/brake)
+- `E` — Enter / Exit coughed contraption or pickup truck
+- `V` — Toggle TPS / FPS camera
+- `LMB` — Fire `<Toolgun>` (BVH barycentric decals & 2-stage Voronoi glass shatter; `Tab` opens `<ToolgunStudio>` Asset Gate)
+- `G` — Summon next seeded `sand3d` workshop round on the plaza
+- `R` — Rotate Potato Goblin yaw `+90°`
+- `N` — Cycle skybox (`day` / `dusk` / `night`)
+- `1`–`0` — Potato Goblin emotes (`1` Idle, `2` Walk, `3` Run, `4` Jump, `5` Hop, `6` Strut, `7` Cheer, `8` Action, `9` Tumble, `0` Stand)
+- `O` or Drag & Drop `.glb` — Auto-rig any `.glb` into a driveable `<Vehicle>`
 
-## Local Development
+## W3C WebMCP (`navigator.modelContext`)
+
+`pile` registers both `@pinkaphant/kolmo`'s engine WebMCP tools (`window.kolmoMcp` + `navigator.modelContext`: `get_scene_state`, `spawn_vault_asset`, `spawn_gene_car`, `tune_curve_lut`, `evolve_generation`, `place_c12_module`, `export_replay_glb`) and `VillageRoom` telephone-compiler tools (`window.pileMcp` + `navigator.modelContext`: `pile_get_room_state`, `pile_summon_workshop_round`, `pile_feed_goblin_part`, `pile_trigger_emote`).
+
+## Local Development & Bot Bridge
 
 ```bash
 pnpm install
-cp .dev.vars.example .dev.vars
 pnpm dev
 ```
 
-Open `http://127.0.0.1:5179/?room=village`, then run a sample round from another terminal:
+Run an external 4-part CAD rover round against local dev or production:
 
 ```bash
-python3 bots/demo_village.py --base-url http://127.0.0.1:5179 --secret dev-goblin-secret
+python3 bots/demo_village.py --base-url https://pile.optimuspi.workers.dev
 ```
 
 See [bots/README.md](bots/README.md) for the HTTP/WebSocket bot protocol.
 
-## Controls
-
-- `WASD` / Arrows — Move (`Shift` sprint, `Space` jump)
-- `1`–`0` — Emotes & clips (`1` Idle, `2` Walk, `3` Run, `4` Jump, `5` Hop, `6` Strut, `7` Cheer, `8` Action, `9` Tumble, `0` Stand)
-- `E` — Drop local physics batch into the pile
-- `R` — Rotate character yaw `+90°`
-- Drag & drop `.glb` / `.gltf` — Swap playable character (`Shift + Drop` drops convex-hull physics copies into the pile)
-
-## Scripts & Deployment
+## Build & Production Deploy
 
 ```bash
-pnpm cf-typegen   # Regenerate worker-configuration.d.ts from wrangler.jsonc
-pnpm typecheck    # Typecheck client (tsconfig.app.json) and Worker (tsconfig.worker.json)
-pnpm build        # Typecheck + build client and Worker bundles
-pnpm deploy       # Build and deploy via Wrangler
-```
-
-Before first production deploy, create the R2 bucket and set the production bot secret:
-
-```bash
-npx wrangler r2 bucket create pile-artifacts
-npx wrangler secret put BOT_SECRET
+pnpm cf-typegen   # Regenerate worker-configuration.d.ts
+pnpm typecheck    # Typecheck client and Worker
+pnpm build        # Build client and Worker bundles
+pnpm deploy       # Deploy to Cloudflare Workers + R2 + Durable Objects
 ```

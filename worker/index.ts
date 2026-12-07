@@ -1,6 +1,5 @@
 import { getServerByName, routePartykitRequest } from "partyserver";
 import type { ClientMessage, Vec3 } from "../shared/protocol";
-import { getBotSecret } from "./env";
 import { VillageRoom } from "./village-room";
 
 export { VillageRoom };
@@ -11,7 +10,7 @@ const GLB_MAGIC = 0x46546c67; // "glTF" little-endian
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, X-Bot-Secret",
+  "Access-Control-Allow-Headers": "Content-Type",
 };
 
 function jsonResponse(data: unknown, status = 200): Response {
@@ -22,15 +21,6 @@ function jsonResponse(data: unknown, status = 200): Response {
       ...CORS_HEADERS,
     },
   });
-}
-
-function isAuthorizedBot(request: Request, env: Env): boolean {
-  const secret = getBotSecret(env);
-  if (!secret) return true;
-  const headerSecret = request.headers.get("X-Bot-Secret");
-  if (headerSecret === secret) return true;
-  const url = new URL(request.url);
-  return url.searchParams.get("token") === secret;
 }
 
 function sanitizeKey(rawKey: string): string | null {
@@ -88,9 +78,6 @@ export default {
     }
 
     if (url.pathname.startsWith("/api/artifacts/") && request.method === "PUT") {
-      if (!isAuthorizedBot(request, env)) {
-        return jsonResponse({ error: "Unauthorized" }, 401);
-      }
       const rawKey = decodeURIComponent(url.pathname.slice("/api/artifacts/".length));
       const key = sanitizeKey(rawKey);
       if (!key) {
@@ -129,10 +116,19 @@ export default {
       return new Response(request.method === "HEAD" ? null : obj.body, { headers });
     }
 
-    const roomMatch = url.pathname.match(/^\/api\/rooms\/([a-zA-Z0-9_-]{1,48})\/(yeet|event|state)$/);
+    const roomMatch = url.pathname.match(/^\/api\/rooms\/([a-zA-Z0-9_-]{1,48})\/(yeet|event|state|seed)$/);
     if (roomMatch) {
       const [, roomId, action] = roomMatch;
       const stub = await getServerByName(env.VillageRoom, roomId!);
+
+      if (action === "seed" && request.method === "POST") {
+        const reset = url.searchParams.get("reset") === "1" ? "?reset=1" : "";
+        const res = await stub.fetch(`https://room.internal/seed${reset}`, { method: "POST" });
+        return new Response(res.body, {
+          status: res.status,
+          headers: { "Content-Type": "application/json", ...CORS_HEADERS },
+        });
+      }
 
       if (action === "state" && request.method === "GET") {
         const role = url.searchParams.get("role") ?? "player";
@@ -144,9 +140,6 @@ export default {
       }
 
       if (action === "event" && request.method === "POST") {
-        if (!isAuthorizedBot(request, env)) {
-          return jsonResponse({ error: "Unauthorized" }, 401);
-        }
         const body = await request.text();
         const res = await stub.fetch("https://room.internal/event", {
           method: "POST",
@@ -160,9 +153,6 @@ export default {
       }
 
       if (action === "yeet" && request.method === "POST") {
-        if (!isAuthorizedBot(request, env)) {
-          return jsonResponse({ error: "Unauthorized" }, 401);
-        }
         const bytes = await request.arrayBuffer();
         if (!isValidGlb(bytes)) {
           return jsonResponse(
@@ -237,13 +227,6 @@ export default {
     if (url.pathname.startsWith("/parties/")) {
       const partyResponse = await routePartykitRequest(request, env, {
         cors: true,
-        onBeforeConnect: (req) => {
-          const partyUrl = new URL(req.url);
-          const role = partyUrl.searchParams.get("role") ?? "player";
-          if (role !== "player" && !isAuthorizedBot(req, env)) {
-            return new Response("Unauthorized bot role", { status: 401 });
-          }
-        },
       });
       if (partyResponse) return partyResponse;
     }
