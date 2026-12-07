@@ -7,7 +7,7 @@ import {
   useEcctrlAnimationStore,
   type EcctrlAnimationState,
 } from "@pinkaphant/ecctrl";
-import { characterGlbUrl, characterYawQuarterTurns } from "./state";
+import { characterGlbUrl, characterYawQuarterTurns, forcedEmote } from "./state";
 
 const GROUND_Y = -0.9;
 const TARGET_HEIGHT_M = 1.35;
@@ -73,13 +73,17 @@ function resolveClipName(
   }
 }
 
-export function PotatoGoblin() {
+export function PotatoGoblin({
+  mouthAnchorRef,
+}: {
+  mouthAnchorRef?: React.RefObject<THREE.Group | null>;
+}) {
   const [glbUrl, setGlbUrl] = useState<string>(
     characterGlbUrl.value ?? DEFAULT_GOBLIN_URL
   );
   const [yawTurns, setYawTurns] = useState<number>(characterYawQuarterTurns.value);
   const [loaded, setLoaded] = useState<LoadedCharacter | null>(null);
-  const [emoteOverride, setEmoteOverride] = useState<string | null>(null);
+  const [emoteOverride, setEmoteOverride] = useState<string | null>(forcedEmote.value);
 
   const animState = useEcctrlAnimationStore((s) => s.animationState);
   const activeActionRef = useRef<THREE.AnimationAction | null>(null);
@@ -89,16 +93,20 @@ export function PotatoGoblin() {
       setGlbUrl(next ?? DEFAULT_GOBLIN_URL);
     });
     const unsubYaw = characterYawQuarterTurns.subscribe(setYawTurns);
+    const unsubEmote = forcedEmote.subscribe((next) => {
+      setEmoteOverride(next);
+    });
     return () => {
       unsubUrl();
       unsubYaw();
+      unsubEmote();
     };
   }, []);
 
-  // Clear manual Digit1..Digit0 emote override automatically when player starts moving/jumping
   useEffect(() => {
     if (animState !== "IDLE" && emoteOverride) {
       setEmoteOverride(null);
+      if (forcedEmote.value) forcedEmote.value = null;
     }
   }, [animState, emoteOverride]);
 
@@ -106,7 +114,10 @@ export function PotatoGoblin() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
       const clip = DIGIT_EMOTE_CLIPS[e.code];
-      if (clip) setEmoteOverride(clip);
+      if (clip) {
+        forcedEmote.value = null;
+        setEmoteOverride(clip);
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -190,11 +201,7 @@ export function PotatoGoblin() {
 
     const prev = activeActionRef.current;
     nextAction.reset();
-    if (targetName === "Jump") {
-      nextAction.setEffectiveTimeScale(1.05);
-    } else {
-      nextAction.setEffectiveTimeScale(1.0);
-    }
+    nextAction.setEffectiveTimeScale(targetName === "Jump" ? 1.05 : 1.0);
     nextAction.play();
 
     if (prev) {
@@ -214,6 +221,7 @@ export function PotatoGoblin() {
   return (
     <group rotation={[0, (yawTurns * Math.PI) / 2, 0]}>
       <primitive object={loaded.root} />
+      <group ref={mouthAnchorRef} position={[0, 0.05, 0.55]} />
     </group>
   );
 }

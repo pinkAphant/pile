@@ -12,9 +12,135 @@ body,
   padding: 0;
   overflow: hidden;
   background: #151714;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.stage-shell {
+  position: relative;
 }
 
 .stage-shell.is-dragging {
   outline: 2px solid #c89b3c;
   outline-offset: -2px;
+}
+
+.hud-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 14px;
+  color: #e4decb;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.hud-panel {
+  max-width: 440px;
+  background: rgba(18, 21, 17, 0.78);
+  border: 1px solid rgba(228, 222, 203, 0.16);
+  border-radius: 6px;
+  padding: 10px 12px;
+  backdrop-filter: blur(6px);
+}
+
+.hud-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.status-dot.online {
+  background: #8cc24a;
+}
+
+.status-dot.offline {
+  background: #b55442;
+}
+
+.hud-title {
+  font-weight: 600;
+  color: #f4eedc;
+}
+
+.hud-meta {
+  color: #9e9b8d;
+  margin-left: auto;
+}
+
+.hud-meta + .hud-meta {
+  margin-left: 8px;
+}
+
+.hud-round {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hud-phase {
+  color: #d9b55b;
+}
+
+.hud-tale {
+  color: #d7d2c2;
+}
+
+.hud-whisper {
+  color: #a9b49c;
+}
+
+.hud-idle {
+  color: #9e9b8d;
+}
+
+.hud-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.part-chip {
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  border: 1px solid rgba(228, 222, 203, 0.2);
+}
+
+.part-chip.pending {
+  background: rgba(217, 181, 91, 0.16);
+  color: #f2cf75;
+}
+
+.part-chip.eaten {
+  background: rgba(140, 194, 74, 0.14);
+  color: #95be61;
+  text-decoration: line-through;
+}
+
+.hud-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: #a4a193;
+  font-size: 11px;
+}
+
+kbd {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 3px;
+  padding: 0 4px;
+  color: #ece6d5;
 }

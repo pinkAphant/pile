@@ -9,7 +9,11 @@ import {
 import * as THREE from "three";
 import { Canvas, useFrame } from "@react-three/fiber";
 import { KeyboardControls, useKeyboardControls } from "@react-three/drei";
-import { Physics } from "@react-three/rapier";
+import {
+  BallCollider,
+  Physics,
+  type IntersectionEnterPayload,
+} from "@react-three/rapier";
 import {
   Ecctrl,
   EcctrlAnimationStateController,
@@ -21,10 +25,16 @@ import {
 } from "@pinkaphant/ecctrl/camera";
 import { PotatoGoblin } from "./PotatoGoblin";
 import { JunkPile, WorkshopArena } from "./JunkPile";
+import { Hud } from "./Hud";
+import { connectVillageRoom, sendGoblinEat } from "./roomClient";
 import {
+  activeRound,
   characterGlbUrl,
   characterYawQuarterTurns,
   createPileBatch,
+  forcedEmote,
+  fromPersistentPileItem,
+  pileCount,
   type PileBody,
 } from "./state";
 
@@ -47,13 +57,17 @@ const KEYBOARD_MAP = [
 
 const _cameraTarget = new THREE.Vector3();
 const _upY = new THREE.Vector3(0, 1, 0);
+const _mouthPos = new THREE.Vector3();
+const _mouthDir = new THREE.Vector3();
 
 function Scene({
   items,
   ecctrlRef,
+  mouthAnchorRef,
 }: {
   items: PileBody[];
   ecctrlRef: React.RefObject<EcctrlHandle | null>;
+  mouthAnchorRef: React.RefObject<THREE.Group | null>;
 }) {
   const [, getKeys] = useKeyboardControls<ControlKey>();
   const cameraControlsRef = useRef<EcctrlCameraControlsHandle>(null);
@@ -84,6 +98,16 @@ function Scene({
       }
     }
   });
+
+  const handleMouthEnter = useCallback((payload: IntersectionEnterPayload) => {
+    const data = payload.other.rigidBodyObject?.userData as
+      | { kind?: string; roundId?: string; partId?: string }
+      | undefined;
+    if (!data || data.kind !== "round-part") return;
+    const currentRound = activeRound.value;
+    if (!currentRound || data.roundId !== currentRound.id || !data.partId) return;
+    sendGoblinEat(currentRound.id, data.partId);
+  }, []);
 
   return (
     <>
@@ -139,7 +163,13 @@ function Scene({
           jumpVel={6.5}
           enableToggleRun={false}
         >
-          <PotatoGoblin />
+          <BallCollider
+            sensor
+            args={[0.7]}
+            position={[0, 0.05, 0]}
+            onIntersectionEnter={handleMouthEnter}
+          />
+          <PotatoGoblin mouthAnchorRef={mouthAnchorRef} />
         </Ecctrl>
       </Physics>
     </>
@@ -148,10 +178,101 @@ function Scene({
 
 export default function App() {
   const ecctrlRef = useRef<EcctrlHandle | null>(null);
+  const mouthAnchorRef = useRef<THREE.Group | null>(null);
+  const coughTimerRef = useRef<number | null>(null);
+
   const [items, setItems] = useState<PileBody[]>(() =>
-    createPileBatch(20, [0, 2.4, 3.0])
+    createPileBatch(12, [0, 2.4, 3.0])
   );
   const [dragging, setDragging] = useState(false);
+
+  useEffect(() => {
+    pileCount.value = items.length;
+  }, [items]);
+
+  useEffect(() => {
+    const disconnect = connectVillageRoom({
+      onSnapshot: (msg) => {
+        const persisted = msg.pile.map((item) => fromPersistentPileItem(item));
+        setItems((prev) => {
+          const localOnly = prev.filter((item) => item.kind === "local");
+          if (persisted.length > 0) {
+            return [...localOnly, ...persisted];
+          }
+          return localOnly.length > 0 ? localOnly : createPileBatch(12, [0, 2.4, 3.0]);
+        });
+      },
+      onRoundStarted: () => {
+        setItems((prev) => prev.filter((item) => item.kind !== "part"));
+      },
+      onPartDropped: (msg) => {
+        const body = fromPersistentPileItem(msg.pileItem);
+        setItems((prev) => {
+          if (prev.some((i) => i.id === body.id)) return prev;
+          return [...prev, body];
+        });
+      },
+      onSlopDropped: (msg) => {
+        const body = fromPersistentPileItem(msg.pileItem);
+        setItems((prev) => {
+          if (prev.some((i) => i.id === body.id)) return prev;
+          return [...prev, body];
+        });
+      },
+      onPartEaten: (msg) => {
+        const targetId = `part:${msg.roundId}:${msg.partId}`;
+        setItems((prev) => prev.filter((item) => item.id !== targetId));
+      },
+      onGoblinCough: (msg) => {
+        const c = ecctrlRef.current;
+        const anchor = mouthAnchorRef.current;
+        let spawnPos: [number, number, number] = msg.pileItem.position;
+        let linvel: [number, number, number] = [0.6, 3.0, 2.8];
+
+        if (anchor) {
+          anchor.getWorldPosition(_mouthPos);
+          anchor.getWorldDirection(_mouthDir);
+          spawnPos = [
+            _mouthPos.x + _mouthDir.x * 0.45,
+            Math.max(0.8, _mouthPos.y + 0.25),
+            _mouthPos.z + _mouthDir.z * 0.45,
+          ];
+          linvel = [_mouthDir.x * 3.4, 3.1, _mouthDir.z * 3.4];
+        } else if (c) {
+          spawnPos = [c.currPos.x, Math.max(0.9, c.currPos.y + 0.35), c.currPos.z + 0.75];
+          linvel = [0.4, 3.1, 3.2];
+        }
+
+        const coughedBody = fromPersistentPileItem(msg.pileItem, {
+          position: spawnPos,
+          initialLinvel: linvel,
+          initialAngvel: [2.4, 3.6, -1.8],
+        });
+
+        setItems((prev) => [
+          ...prev.filter((i) => i.id !== coughedBody.id && i.roundId !== msg.round.id),
+          coughedBody,
+        ]);
+
+        forcedEmote.value = "Action";
+        if (coughTimerRef.current !== null) {
+          window.clearTimeout(coughTimerRef.current);
+        }
+        coughTimerRef.current = window.setTimeout(() => {
+          if (forcedEmote.value === "Action") {
+            forcedEmote.value = null;
+          }
+        }, 1150);
+      },
+    });
+
+    return () => {
+      disconnect();
+      if (coughTimerRef.current !== null) {
+        window.clearTimeout(coughTimerRef.current);
+      }
+    };
+  }, []);
 
   const spawnBatch = useCallback((glbUrl?: string) => {
     const pos = ecctrlRef.current?.currPos;
@@ -215,10 +336,15 @@ export default function App() {
       >
         <Suspense fallback={null}>
           <KeyboardControls map={KEYBOARD_MAP}>
-            <Scene items={items} ecctrlRef={ecctrlRef} />
+            <Scene
+              items={items}
+              ecctrlRef={ecctrlRef}
+              mouthAnchorRef={mouthAnchorRef}
+            />
           </KeyboardControls>
         </Suspense>
       </Canvas>
+      <Hud />
     </div>
   );
 }

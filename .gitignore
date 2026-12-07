@@ -1,5 +1,10 @@
 node_modules
 dist
 dist-ssr
+.wrangler
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
 *.local
+*.tsbuildinfo
 .DS_Store
