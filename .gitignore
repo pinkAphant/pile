@@ -8,3 +8,5 @@ dist-ssr
 *.local
 *.tsbuildinfo
 .DS_Store
+__pycache__/
+*.pyc
