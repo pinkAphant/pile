@@ -44,6 +44,9 @@ export function connectVillageRoom(callbacks: RoomCallbacks): () => void {
     party: "village-room",
     room,
     query: { role: "player" },
+    minReconnectionDelay: 2000,
+    maxReconnectionDelay: 15000,
+    reconnectionDelayGrowFactor: 1.6,
   });
 
   activeSocket = socket;
@@ -177,4 +180,18 @@ export async function requestNextWorkshopRound(): Promise<void> {
   await fetch(`/api/rooms/${encodeURIComponent(room)}/seed`, {
     method: "POST",
   }).catch(() => undefined);
+}
+
+export async function requestNextScultaRound(slug?: string): Promise<Record<string, unknown> | null> {
+  const room = getRoomId();
+  const qs = slug ? `?slug=${encodeURIComponent(slug)}` : "";
+  try {
+    const res = await fetch(`/api/rooms/${encodeURIComponent(room)}/sculta-seed${qs}`, {
+      method: "POST",
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
 }

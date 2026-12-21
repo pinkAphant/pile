@@ -12,6 +12,7 @@ import type {
   SnapshotMessage,
   Vec3,
 } from "../shared/protocol";
+import { SCULTA_WORKSHOP_RECIPES, type ScultaRoundRecipe } from "../shared/scultaRecipes";
 
 interface ConnectionMeta {
   role: BotRole;
@@ -165,6 +166,69 @@ function findWorkshopRecipe(roundId: string): WorkshopSeedRecipe | undefined {
     if (roundId.startsWith(`r-workshop-${r.slug}`)) return r;
   }
   return undefined;
+}
+
+function findScultaRecipe(roundId: string): ScultaRoundRecipe | undefined {
+  for (const r of SCULTA_WORKSHOP_RECIPES) {
+    if (roundId.startsWith(`r-sculta-${r.slug}`)) return r;
+  }
+  return undefined;
+}
+
+function autoLayoutVehicleParts(parts: readonly PartRow[], scultaRecipe?: ScultaRoundRecipe): PartTransform[] {
+  if (scultaRecipe) {
+    const poseMap = new Map(
+      scultaRecipe.parts.map((bp) => [bp.partId, bp.assemblyPose]),
+    );
+    return parts.map((p, idx) => {
+      const preset = poseMap.get(p.part_id);
+      if (preset) {
+        return {
+          partId: p.part_id,
+          position: preset.position,
+          quaternion: preset.quaternion,
+          scale: preset.scale,
+        };
+      }
+      return {
+        partId: p.part_id,
+        position: [0, 0.25 + idx * 0.28, 0],
+        quaternion: [0, 0, 0, 1],
+        scale: [1, 1, 1],
+      };
+    });
+  }
+
+  let frontCount = 0;
+  let rearCount = 0;
+  let topCount = 0;
+  let centerCount = 0;
+
+  return parts.map((p) => {
+    const tag = `${p.part_id} ${p.label}`.toLowerCase();
+    const size = parseJson<Vec3>(p.size_json, [0.5, 0.5, 0.5]);
+    const halfY = Math.max(0.12, size[1] * 0.5);
+
+    if (/front|nose|bumper|drill|auger|plow|head/.test(tag)) {
+      const z = 0.58 + frontCount * 0.28;
+      frontCount++;
+      return { partId: p.part_id, position: [0, halfY + 0.14, z], quaternion: [0, 0, 0, 1], scale: [1, 1, 1] };
+    }
+    if (/rear|back|tail|thruster|exhaust|spoiler|bogie|axle|wheel/.test(tag)) {
+      const z = rearCount % 2 === 0 ? -0.52 - rearCount * 0.18 : 0.48;
+      rearCount++;
+      return { partId: p.part_id, position: [0, halfY + 0.06, z], quaternion: [0, 0, 0, 1], scale: [1, 1, 1] };
+    }
+    if (/turret|hat|top|roof|whistle|tower|gavel|scale|cannon|seat|cockpit/.test(tag)) {
+      const y = 0.58 + topCount * 0.32;
+      const z = -0.08 * topCount;
+      topCount++;
+      return { partId: p.part_id, position: [0, y, z], quaternion: [0, 0, 0, 1], scale: [1, 1, 1] };
+    }
+    const y = 0.28 + centerCount * 0.3;
+    centerCount++;
+    return { partId: p.part_id, position: [0, y, 0], quaternion: [0, 0, 0, 1], scale: [1, 1, 1] };
+  });
 }
 
 function parseRole(raw: string | null): BotRole {
@@ -584,20 +648,16 @@ export class VillageRoom extends Server<Env> {
       parts: assembleParts,
     }));
 
-    // Built-in Scrap Blacksmith auto-assembly for seeded workshop rounds when no external assembler WS is attached
-    const seededRecipe = findWorkshopRecipe(round.id);
-    if (seededRecipe && !this.hasConnectedAssembler()) {
-      const transforms: PartTransform[] = allParts.map((p, idx) => ({
-        partId: p.part_id,
-        position: [0, idx * 0.25, 0],
-        quaternion: [0, 0, 0, 1],
-        scale: [1, 1, 1],
-      }));
+    // Built-in Scrap Blacksmith auto-assembly whenever no external assembler WS is attached
+    if (!this.hasConnectedAssembler()) {
+      const seededRecipe = findWorkshopRecipe(round.id);
+      const scultaRecipe = findScultaRecipe(round.id);
+      const transforms = autoLayoutVehicleParts(allParts, scultaRecipe);
       this.handleEvent("assembler", {
         type: "assembly_ready",
         roundId: round.id,
         transforms,
-        artifactUrl: seededRecipe.artifactUrl,
+        artifactUrl: seededRecipe?.artifactUrl,
       });
     }
 

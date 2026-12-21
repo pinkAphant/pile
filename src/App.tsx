@@ -52,6 +52,7 @@ import {
 import { EcctrlAnimationStateController } from "@pinkaphant/ecctrl";
 import type { PersistentPileItem } from "../shared/protocol";
 import { PotatoGoblin, SeatedPotatoDriver } from "./PotatoGoblin";
+import { PromptForgeBar } from "./PromptForgeBar";
 import { PileWebMcpRegistrar } from "./pileWebMcp";
 import { Villager } from "./Villager";
 import {
@@ -61,10 +62,13 @@ import {
 } from "./khrPileCompiler";
 import {
   connectVillageRoom,
+  requestNextScultaRound,
   requestNextWorkshopRound,
   sendGoblinEat,
 } from "./roomClient";
+import { sendImageToLocalDustBridge, yeetScultaToRoom } from "./scultaBrowser";
 import { activeRound, characterYawQuarterTurns, forcedEmote } from "./state";
+import { workshopVoices } from "./workshopVoices";
 import {
   PILE_TERRAIN_SEGMENTS,
   PILE_TERRAIN_SIZE_M,
@@ -147,7 +151,7 @@ function BreakableGlassPane({
       });
       mesh.getWorldPosition(_shardWorldPos);
       mesh.getWorldQuaternion(_shardWorldQuat);
-      const burst: ActiveGlassShard[] = result.shards.map((sh, idx) => {
+      const burst: ActiveGlassShard[] = result.shards.map((sh: GlassVoronoiShard, idx: number) => {
         _shardOffset
           .set(sh.localOffset[0], sh.localOffset[1], sh.localOffset[2])
           .applyQuaternion(_shardWorldQuat);
@@ -555,8 +559,9 @@ export default function App() {
       onSnapshot: (msg) => {
         setRoomItems(msg.pile);
       },
-      onRoundStarted: () => {
+      onRoundStarted: (msg) => {
         setRoomItems((prev) => prev.filter((item) => item.kind !== "part"));
+        workshopVoices.speak("turnip-wizard", msg.round.whisper, { interrupt: true });
       },
       onPartDropped: (msg) => {
         setRoomItems((prev) => {
@@ -647,12 +652,76 @@ export default function App() {
       }
       if (e.code === "KeyG") {
         void requestNextWorkshopRound();
+      } else if (e.code === "KeyF") {
+        void requestNextScultaRound();
+      } else if (e.code === "KeyM") {
+        workshopVoices.toggleMute();
       } else if (e.code === "KeyR") {
         characterYawQuarterTurns.value = (characterYawQuarterTurns.value + 1) % 4;
       }
     };
+
+    const handleIncomingFiles = async (files: FileList | File[]) => {
+      for (const file of Array.from(files)) {
+        const low = file.name.toLowerCase();
+        if (low.endsWith(".sculta") || low.endsWith(".pipe")) {
+          eCatch(async () => {
+            const code = await file.text();
+            const label = file.name.replace(/\.(sculta|pipe)$/i, "");
+            await yeetScultaToRoom({ kind: "slop", label, code });
+          });
+        } else if (file.type.startsWith("image/")) {
+          sendImageToLocalDustBridge(file, "round").catch((err) => {
+            console.warn("[Dust M1 Bridge]", err);
+          });
+        }
+      }
+    };
+
+    const eCatch = (fn: () => Promise<void>) => {
+      fn().catch((err) => console.warn("[pile drop/paste]", err));
+    };
+
+    const onDrop = (e: DragEvent) => {
+      const files = e.dataTransfer?.files;
+      if (!files || files.length === 0) return;
+      const hasCustom = Array.from(files).some(
+        (f) =>
+          f.type.startsWith("image/") ||
+          /\.(sculta|pipe)$/i.test(f.name),
+      );
+      if (!hasCustom) return; // let <Game dropSpawn> handle .glb drops natively
+      e.preventDefault();
+      e.stopPropagation();
+      void handleIncomingFiles(files);
+    };
+
+    const onPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+        return;
+      }
+      const files = e.clipboardData?.files;
+      if (files && files.length > 0) {
+        void handleIncomingFiles(files);
+        return;
+      }
+      const text = e.clipboardData?.getData("text/plain")?.trim() ?? "";
+      if (text && /=\s*(box|cyl|cone|pipe|sphere|gear|revolve|extrude2d|loft|sweep|torus)\s*\(/.test(text)) {
+        eCatch(async () => {
+          await yeetScultaToRoom({ kind: "slop", label: "Pasted Sculta CAD", code: text });
+        });
+      }
+    };
+
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("drop", onDrop, { capture: true });
+    window.addEventListener("paste", onPaste);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("drop", onDrop, { capture: true });
+      window.removeEventListener("paste", onPaste);
+    };
   }, []);
 
   return (
@@ -666,6 +735,7 @@ export default function App() {
           mouthAnchorRef={mouthAnchorRef}
         />
       </Game>
+      <PromptForgeBar />
     </div>
   );
 }

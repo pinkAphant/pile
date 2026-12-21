@@ -46,7 +46,7 @@ def request_json(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run a village telephone round against pile.")
-    parser.add_argument("--base-url", default="http://127.0.0.1:5179", help="Worker base URL")
+    parser.add_argument("--base-url", default="http://127.0.0.1:8000", help="Worker base URL")
     parser.add_argument("--room", default="village", help="Room name")
     parser.add_argument(
         "--auto-eat",

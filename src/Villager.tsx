@@ -6,6 +6,7 @@ import { SkeletonUtils } from "three-stdlib";
 import { preserveNearestTextures } from "@pinkaphant/kolmo";
 import { ECCTRL_EXCLUDE_RAY_USERDATA } from "@pinkaphant/kolmo/shatter";
 import type { VillagerSpawn } from "./worldLayout";
+import { activeSpeakerSignal } from "./workshopVoices";
 
 const _box = new THREE.Box3();
 const _npcPos = new THREE.Vector3();
@@ -110,9 +111,12 @@ export function Villager({ villager }: { readonly villager: VillagerSpawn }) {
     const dt = Math.min(Math.max(rawDt, 0), 0.05);
     phaseRef.current += dt;
 
+    const isSpeaking = activeSpeakerSignal.peek() === villager.id;
+    const talkAmp = isSpeaking ? 1 : 0;
+
     if (headBone) {
       _npcPos.set(villager.position[0], villager.position[1], villager.position[2]);
-      if (_npcPos.distanceTo(camera.position) < 12) {
+      if (_npcPos.distanceTo(camera.position) < 18) {
         _toCam.subVectors(camera.position, _npcPos);
         let wrapped = Math.atan2(_toCam.x, _toCam.z) - villager.yaw;
         while (wrapped > Math.PI) wrapped -= Math.PI * 2;
@@ -120,16 +124,25 @@ export function Villager({ villager }: { readonly villager: VillagerSpawn }) {
         const clamped = Math.max(-0.55, Math.min(0.55, wrapped));
         headBone.rotation.y += (baseHeadY.current + clamped - headBone.rotation.y) * Math.min(1, dt * 6);
       }
+      headBone.rotation.x = talkAmp * Math.sin(phaseRef.current * 14.0) * 0.085;
     }
 
     if (spineBone) {
-      spineBone.rotation.x = baseSpineX.current + Math.sin(phaseRef.current * 1.9) * 0.025;
+      spineBone.rotation.x =
+        baseSpineX.current +
+        Math.sin(phaseRef.current * (isSpeaking ? 6.5 : 1.9)) * (isSpeaking ? 0.065 : 0.025);
     }
     if (leftForeBone) {
-      leftForeBone.rotation.x = baseLForeX.current - 0.18 + Math.sin(phaseRef.current * 1.3) * 0.03;
+      leftForeBone.rotation.x =
+        baseLForeX.current -
+        (isSpeaking ? 0.42 : 0.18) +
+        Math.sin(phaseRef.current * (isSpeaking ? 8.2 : 1.3)) * (isSpeaking ? 0.16 : 0.03);
     }
     if (rightForeBone) {
-      rightForeBone.rotation.x = baseRForeX.current - 0.18 - Math.sin(phaseRef.current * 1.3) * 0.03;
+      rightForeBone.rotation.x =
+        baseRForeX.current -
+        (isSpeaking ? 0.42 : 0.18) -
+        Math.sin(phaseRef.current * (isSpeaking ? 8.2 : 1.3)) * (isSpeaking ? 0.16 : 0.03);
     }
   });
 

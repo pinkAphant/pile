@@ -10,3 +10,5 @@ dist-ssr
 .DS_Store
 __pycache__/
 *.pyc
+comfyui-dust/
+layer-switchboard/
