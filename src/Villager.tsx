@@ -60,7 +60,7 @@ export function Villager({ villager }: { readonly villager: VillagerSpawn }) {
     let rLow: THREE.Object3D | null = null;
 
     cloned.traverse((obj) => {
-      obj.userData = ECCTRL_EXCLUDE_RAY_USERDATA;
+      Object.assign(obj.userData, ECCTRL_EXCLUDE_RAY_USERDATA);
       if ((obj as THREE.Mesh).isMesh) {
         obj.castShadow = true;
         obj.receiveShadow = true;
@@ -123,6 +123,8 @@ export function Villager({ villager }: { readonly villager: VillagerSpawn }) {
         while (wrapped < -Math.PI) wrapped += Math.PI * 2;
         const clamped = Math.max(-0.55, Math.min(0.55, wrapped));
         headBone.rotation.y += (baseHeadY.current + clamped - headBone.rotation.y) * Math.min(1, dt * 6);
+      } else {
+        headBone.rotation.y += (baseHeadY.current - headBone.rotation.y) * Math.min(1, dt * 4);
       }
       headBone.rotation.x = talkAmp * Math.sin(phaseRef.current * 14.0) * 0.085;
     }

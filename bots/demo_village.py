@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from typing import Any
 
 from make_sample_glb import (
@@ -24,6 +26,14 @@ from make_sample_glb import (
     make_copper_boiler_glb,
     make_wheel_bogie_glb,
 )
+
+
+def cf_access_headers() -> dict[str, str]:
+    cid = os.environ.get("CF_ACCESS_CLIENT_ID", "").strip()
+    csec = os.environ.get("CF_ACCESS_CLIENT_SECRET", "").strip()
+    if cid and csec:
+        return {"CF-Access-Client-Id": cid, "CF-Access-Client-Secret": csec}
+    return {}
 
 
 def request_json(
@@ -61,10 +71,12 @@ def main() -> None:
     args = parser.parse_args()
 
     base = args.base_url.rstrip("/")
+    auth = cf_access_headers()
     bot_headers = {
         "Content-Type": "application/json",
+        **auth,
     }
-    round_id = f"r-{int(time.time())}"
+    round_id = f"r-{int(time.time() * 1000)}-{uuid.uuid4().hex[:6]}"
 
     print(f"[wizard] Starting round {round_id} in room '{args.room}'...")
     _, started = request_json(
@@ -133,6 +145,7 @@ def main() -> None:
             method="POST",
             headers={
                 "Content-Type": "model/gltf-binary",
+                **auth,
             },
             body=glb_bytes,
         )
@@ -146,6 +159,7 @@ def main() -> None:
             method="POST",
             headers={
                 "Content-Type": "model/gltf-binary",
+                **auth,
             },
             body=slop_glb,
         )
@@ -171,10 +185,14 @@ def main() -> None:
             print(f"[goblin] Ate {part_id} ({eat_res['eatenCount']}/{eat_res['totalCount']})")
 
     print("[assembler] Waiting for Potato Goblin to eat all round pieces...")
+    deadline = time.monotonic() + 180.0
     while True:
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"Timed out waiting for round {round_id} to enter 'assembling'.")
         _, state = request_json(
             f"{base}/api/rooms/{args.room}/state?role=assembler",
             method="GET",
+            headers=auth,
         )
         active = state.get("activeRound")
         if active and active["id"] == round_id and active["status"] == "assembling":
@@ -182,6 +200,8 @@ def main() -> None:
             eaten_parts = state["parts"]
             print(f"[assembler] Received {len(eaten_parts)} eaten pieces for '{active['whisper']}'")
             break
+        if active and active["id"] != round_id:
+            raise RuntimeError(f"Round {round_id} was superseded by {active['id']}.")
         time.sleep(0.5)
 
     pose_by_id = {

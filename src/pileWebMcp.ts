@@ -2,11 +2,9 @@ import { useEffect } from "react";
 import type { KolmoMcpToolDefinition } from "@pinkaphant/kolmo/mcp";
 import {
   getRoomId,
-  requestNextScultaRound,
   requestNextWorkshopRound,
   sendGoblinEat,
 } from "./roomClient";
-import { yeetScultaToRoom } from "./scultaBrowser";
 import {
   activeRound,
   forcedEmote,
@@ -93,90 +91,6 @@ export function createPileWebMcpTools(): readonly KolmoMcpToolDefinition[] {
       },
     },
     {
-      name: "pile_summon_sculta_round",
-      description:
-        "Compile and drop a live zero-Blender pure-Rust Sculta WASM 3-part CAD vehicle round (utility-tub-buggy or helical-drill-crawler) in ~15ms.",
-      inputSchema: {
-        type: "object",
-        properties: {
-          slug: {
-            type: "string",
-            description:
-              "Optional recipe slug: 'utility-tub-buggy' or 'helical-drill-crawler'. Cycles if omitted.",
-          },
-        },
-      },
-      execute: async (args: Record<string, unknown> | undefined) => {
-        const slug = typeof args?.slug === "string" ? args.slug : undefined;
-        return await requestNextScultaRound(slug);
-      },
-    },
-    {
-      name: "pile_yeet_sculta",
-      description:
-        "Compile Sculta-Pipe 3D CAD code in WebAssembly (~15ms, zero Blender) into watertight PBR .glb bytes in R2 and drop onto the plaza as a single part/slop or full multi-part round.",
-      inputSchema: {
-        type: "object",
-        properties: {
-          prompt: {
-            type: "string",
-            description:
-              "Optional natural-language 3D description (e.g. 'red flatbed pickup with roll cage') to convert into Sculta-Pipe CAD.",
-          },
-          code: {
-            type: "string",
-            description:
-              "Sculta-Pipe code for single part/slop, e.g. `part = box(0.6, 0.8, 0.4) | bevel(all, 0.06) | mat(\"gold\", color=(0.9,0.7,0.2), metallic=0.8, roughness=0.25)`.",
-          },
-          label: {
-            type: "string",
-            description: "Human-readable part or contraption label.",
-          },
-          kind: {
-            type: "string",
-            enum: ["slop", "part", "round"],
-            description: "'slop' for standalone prop, 'part' for active round part, or 'round' with parts[].",
-          },
-          unit: {
-            type: "string",
-            enum: ["m", "cm", "mm"],
-            description: "Model unit (default 'm').",
-          },
-          tale: {
-            type: "string",
-            description: "Full Wizard tale when kind='round'.",
-          },
-          whisper: {
-            type: "string",
-            description: "Short telephone whisper / vehicle name when kind='round'.",
-          },
-          parts: {
-            type: "array",
-            description: "Array of { partId, label, code } when kind='round'.",
-          },
-        },
-      },
-      execute: async (args: Record<string, unknown> | undefined) => {
-        return await yeetScultaToRoom({
-          kind: (args?.kind as "slop" | "part" | "round" | undefined) ?? "slop",
-          prompt: typeof args?.prompt === "string" ? args.prompt : undefined,
-          code: typeof args?.code === "string" ? args.code : undefined,
-          label: typeof args?.label === "string" ? args.label : undefined,
-          roundId:
-            typeof args?.roundId === "string"
-              ? args.roundId
-              : activeRound.value?.id,
-          partId: typeof args?.partId === "string" ? args.partId : undefined,
-          unit: typeof args?.unit === "string" ? args.unit : "m",
-          tale: typeof args?.tale === "string" ? args.tale : undefined,
-          whisper: typeof args?.whisper === "string" ? args.whisper : undefined,
-          parts: Array.isArray(args?.parts)
-            ? (args.parts as Array<{ partId?: string; label?: string; code: string; unit?: string }>)
-            : undefined,
-        });
-      },
-    },
-    {
       name: "pile_speak",
       description:
         "Synthesize character speech in the browser using KingNish/Chotu-TTS (~0.97 MB ONNX) for Turnip Wizard, Teala, Scrap Blacksmith, or Potato Goblin.",
@@ -228,10 +142,11 @@ export function createPileWebMcpTools(): readonly KolmoMcpToolDefinition[] {
           wanted === "all"
             ? roundParts.value.filter((p) => !p.eaten).map((p) => p.partId)
             : [wanted];
-        for (const pid of targets) {
-          sendGoblinEat(round.id, pid);
+        const fedParts = targets.filter((pid) => sendGoblinEat(round.id, pid));
+        if (fedParts.length === 0 && targets.length > 0) {
+          throw new Error("Room WebSocket not connected (or parts already fed).");
         }
-        return { roundId: round.id, fedParts: targets };
+        return { roundId: round.id, fedParts };
       },
     },
     {

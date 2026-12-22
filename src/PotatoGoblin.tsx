@@ -212,10 +212,11 @@ export function PotatoGoblin({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [session.mode]);
+  }, [seated, session.mode]);
 
   useEffect(() => {
     let cancelled = false;
+    let instance: LoadedCharacter | null = null;
     activeActionRef.current = null;
 
     getGltfLoader().load(
@@ -280,7 +281,8 @@ export function PotatoGoblin({
           }
         }
 
-        setLoaded({ root, mixer, actions, fallbackClip, bones });
+        instance = { root, mixer, actions, fallbackClip, bones };
+        setLoaded(instance);
       },
       undefined,
       (err) => console.error("GLB load error:", err),
@@ -288,6 +290,25 @@ export function PotatoGoblin({
 
     return () => {
       cancelled = true;
+      if (instance) {
+        instance.mixer?.stopAllAction();
+        instance.mixer?.uncacheRoot(instance.root.children[0] ?? instance.root);
+        instance.root.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          mesh.geometry?.dispose();
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          for (const mat of mats) {
+            if (!mat) continue;
+            for (const val of Object.values(mat)) {
+              if (val && typeof val === "object" && "isTexture" in val) {
+                (val as THREE.Texture).dispose();
+              }
+            }
+            mat.dispose();
+          }
+        });
+      }
     };
   }, [glbUrl]);
 

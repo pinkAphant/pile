@@ -6,7 +6,6 @@ import {
 } from "@pinkaphant/kolmo";
 import { instanceBatches, planSettlement } from "@khr3/c12";
 import {
-  frontage,
   makeTerrain,
   roadFromPoints,
   sampleRapierHeightfield,
@@ -100,10 +99,6 @@ export function createPileWorldLayout(seed = 73): PileWorldLayout {
   const pickupPose = computeSplineSpawnPose(road, 24, 1.75, -0.58, 0.06);
   const wreckPose = computeSplineSpawnPose(road, 54, -1.85, -0.58, 0.06);
 
-  const lots = frontage(road, { spacing: 18, setback: 6.2 });
-  const lotWizard = lots[2];
-  const lotTeala = lots[1];
-
   const wizX = -4.6;
   const wizZ = -1.4;
   const tealaX = 4.6;
@@ -116,13 +111,13 @@ export function createPileWorldLayout(seed = 73): PileWorldLayout {
       id: "turnip-wizard",
       src: "/models/TurnipWizard_Rigged.glb",
       position: [wizX, groundY(wizX, wizZ), wizZ],
-      yaw: lotWizard ? Math.atan2(-wizX, 2.6 - wizZ) : 1.35,
+      yaw: Math.atan2(-wizX, 2.6 - wizZ),
     },
     {
       id: "teala-parts",
       src: "/models/Teala_Rigged.glb",
       position: [tealaX, groundY(tealaX, tealaZ), tealaZ],
-      yaw: lotTeala ? Math.atan2(-tealaX, 2.6 - tealaZ) : -1.45,
+      yaw: Math.atan2(-tealaX, 2.6 - tealaZ),
     },
     {
       id: "scrap-blacksmith",

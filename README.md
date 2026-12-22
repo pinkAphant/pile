@@ -10,8 +10,8 @@ Zero-chrome 3D physics workshop and multiplayer "telephone game" vehicle compile
   Browser (/)                              Cloudflare Worker (worker/index.ts)
   ├─ Three.js + R3F + Rapier               ├─ /api/health
   ├─ Potato Goblin (mouth sensor)          ├─ /api/sculta/spec
-  ├─ Sculta-Pipe WASM (/sculta.wasm)       ├─ /api/rooms/:room/sculta       ──► Sculta WASM → R2 (.glb)
-  ├─ Chotu-TTS Web Worker (muted default)  ├─ /api/rooms/:room/sculta-seed  ──► built-in CAD recipes
+  ├─ Chotu-TTS Web Worker (muted default)  ├─ /api/rooms/:room/sculta       ──► Sculta WASM → R2 (.glb)
+  └─ PromptForgeBar (press /)              ├─ /api/rooms/:room/sculta-seed  ──► built-in CAD recipes
   └─ PromptForgeBar (press /)              ├─ /api/rooms/:room/yeet         ──► raw .glb → R2
        │                                   ├─ /api/rooms/:room/event        ──► VillageRoom DO
        ▼                                   ├─ /api/rooms/:room/state        ──► role-filtered snapshot
@@ -68,7 +68,7 @@ Valid keys:
 - `src/worldLayout.ts` — Road spline, heightfield terrain, `@khr3/c12` town, villager & prop spawns
 - `src/khrPileCompiler.ts` — Loads KHR `.glb`s, merges coughed parts, auto-rigs into `<Vehicle>`
 - `src/PromptForgeBar.tsx` — Bottom-left structured prompt bar + `Brief` + `Code` drawers + Dust 2B status
-- `src/scultaBrowser.ts` — Browser WASM loader (`/sculta.wasm`), Worker `/sculta` client, Dust 2B bridge client
+- `src/scultaBrowser.ts` — Worker `/sculta` client & local Dust 2B bridge client
 - `src/workshopVoices.ts`, `src/chotuTts.ts`, `src/chotu.worker.ts` — Local `Chotu-TTS` (0.97 MB ONNX, muted default)
 - `src/pileWebMcp.ts` — `navigator.modelContext` / `window.pileMcp` tools
 - `worker/index.ts` — Cloudflare Worker API routes, R2 artifact storage, PartyServer routing

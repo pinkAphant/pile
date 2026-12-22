@@ -14,18 +14,8 @@ const chotuOrtDir = [
   .map((p) => path.join(root, p))
   .find((p) => fs.existsSync(path.join(p, "ort-wasm-simd-threaded.wasm")));
 
-const scultaWasmPath = [
-  "node_modules/sculta-3d/wasm/sculta.wasm",
-  "node_modules/.pnpm/sculta-3d@0.4.7/node_modules/sculta-3d/wasm/sculta.wasm",
-]
-  .map((p) => path.join(root, p))
-  .find((p) => fs.existsSync(p));
-
 if (!chotuOrtDir) {
   throw new Error("onnxruntime-web dist not found. Run pnpm install.");
-}
-if (!scultaWasmPath) {
-  throw new Error("sculta-3d wasm not found. Run pnpm install.");
 }
 
 /**
@@ -70,10 +60,9 @@ function buildSingleThreadOrt(dir: string): Record<string, Buffer> {
 
 const ORT_FILES = ["ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm"];
 
-/** Serves & emits `/ort-chotu/*` (Chotu-TTS ONNX runtime) and `/sculta.wasm` (Sculta 3D CAD engine). */
+/** Serves & emits `/ort-chotu/*` (Chotu-TTS ONNX runtime). */
 function pileWasmAssetsPlugin(): Plugin {
   const chotuOrt = buildSingleThreadOrt(chotuOrtDir!);
-  const scultaWasm = fs.readFileSync(scultaWasmPath!);
 
   return {
     name: "pile-wasm-assets",
@@ -92,12 +81,6 @@ function pileWasmAssetsPlugin(): Plugin {
         );
         res.setHeader("Content-Length", payload.byteLength);
         res.end(payload);
-      });
-
-      server.middlewares.use("/sculta.wasm", (_req, res) => {
-        res.setHeader("Content-Type", "application/wasm");
-        res.setHeader("Content-Length", scultaWasm.byteLength);
-        res.end(scultaWasm);
       });
     },
     generateBundle(_, bundle) {
@@ -119,7 +102,6 @@ function pileWasmAssetsPlugin(): Plugin {
           this.emitFile({ type: "asset", fileName: `ort-chotu/${name}`, source: src });
         }
       }
-      this.emitFile({ type: "asset", fileName: "sculta.wasm", source: scultaWasm });
     },
   };
 }
@@ -153,6 +135,6 @@ export default defineConfig({
     dedupe: KOLMO_SINGLETON_DEDUPE,
   },
   optimizeDeps: {
-    exclude: ["@dimforge/rapier3d-compat", "sculta-3d"],
+    exclude: ["@dimforge/rapier3d-compat"],
   },
 });

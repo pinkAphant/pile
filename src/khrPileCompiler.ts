@@ -36,7 +36,8 @@ async function fetchGlbBytes(url: string): Promise<ArrayBuffer> {
  * `KHR_physics_rigid_bodies` convex-hull colliders via `@pinkaphant/kolmo/gate` `bakeGateAssetGlb`.
  */
 export function loadPilePropBundle(url: string, targetMetres = 0.72): Promise<KhrAssetBundle> {
-  let pending = propBundleCache.get(url);
+  const cacheKey = `${url}|${targetMetres.toFixed(3)}`;
+  let pending = propBundleCache.get(cacheKey);
   if (!pending) {
     pending = (async () => {
       const bytes = await fetchGlbBytes(url);
@@ -55,10 +56,10 @@ export function loadPilePropBundle(url: string, targetMetres = 0.72): Promise<Kh
       });
       return baked.bundle;
     })().catch((err) => {
-      propBundleCache.delete(url);
+      propBundleCache.delete(cacheKey);
       throw err;
     });
-    propBundleCache.set(url, pending);
+    propBundleCache.set(cacheKey, pending);
   }
   return pending;
 }
@@ -101,11 +102,29 @@ async function exportCombinedPartsGlb(parts: readonly CompoundPartSpec[]): Promi
 
   root.updateMatrixWorld(true);
   const exporter = new GLTFExporter();
-  const glb = await exporter.parseAsync(root, { binary: true });
-  if (!(glb instanceof ArrayBuffer)) {
-    throw new Error("GLTFExporter did not produce binary ArrayBuffer");
+  try {
+    const glb = await exporter.parseAsync(root, { binary: true });
+    if (!(glb instanceof ArrayBuffer)) {
+      throw new Error("GLTFExporter did not produce binary ArrayBuffer");
+    }
+    return glb;
+  } finally {
+    root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.geometry?.dispose();
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const mat of mats) {
+        if (!mat) continue;
+        for (const val of Object.values(mat)) {
+          if (val && typeof val === "object" && "isTexture" in val) {
+            (val as THREE.Texture).dispose();
+          }
+        }
+        mat.dispose();
+      }
+    });
   }
-  return glb;
 }
 
 /**
@@ -114,7 +133,15 @@ async function exportCombinedPartsGlb(parts: readonly CompoundPartSpec[]): Promi
  * falling back to a `<Prop>` assembly only if vehicle auto-rigging fails.
  */
 export function compileCoughedContraption(item: PersistentPileItem): Promise<CompiledContraption> {
-  const cacheKey = `${item.id}|${item.glbUrl}|${item.compoundParts?.length ?? 0}`;
+  const partsSig = item.compoundParts
+    ? item.compoundParts
+        .map(
+          (p) =>
+            `${p.partId}:${p.glbUrl}:${p.transform.position.join(",")}:${p.transform.quaternion.join(",")}:${p.transform.scale.join(",")}`,
+        )
+        .join(";")
+    : "";
+  const cacheKey = `${item.id}|${item.glbUrl}|${partsSig}`;
   let pending = contraptionCache.get(cacheKey);
   if (!pending) {
     pending = (async (): Promise<CompiledContraption> => {

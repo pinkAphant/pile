@@ -12,7 +12,6 @@ import type {
   SnapshotMessage,
   Vec3,
 } from "../shared/protocol";
-import { SCULTA_WORKSHOP_RECIPES, type ScultaRoundRecipe } from "../shared/scultaRecipes";
 
 interface ConnectionMeta {
   role: BotRole;
@@ -56,6 +55,11 @@ type PileRow = {
 
 const VALID_ROLES = new Set<BotRole>(["player", "wizard", "parts", "assembler"]);
 const MAX_PILE_ROWS = 240;
+const PUBLIC_ROOM_WRITES_PER_MIN = 60;
+
+function extractManagedR2Key(glbUrl: string): string | null {
+  return glbUrl.startsWith("/artifacts/rooms/") ? glbUrl.slice("/artifacts/".length) : null;
+}
 
 interface WorkshopSeedRecipe {
   readonly slug: string;
@@ -168,37 +172,7 @@ function findWorkshopRecipe(roundId: string): WorkshopSeedRecipe | undefined {
   return undefined;
 }
 
-function findScultaRecipe(roundId: string): ScultaRoundRecipe | undefined {
-  for (const r of SCULTA_WORKSHOP_RECIPES) {
-    if (roundId.startsWith(`r-sculta-${r.slug}`)) return r;
-  }
-  return undefined;
-}
-
-function autoLayoutVehicleParts(parts: readonly PartRow[], scultaRecipe?: ScultaRoundRecipe): PartTransform[] {
-  if (scultaRecipe) {
-    const poseMap = new Map(
-      scultaRecipe.parts.map((bp) => [bp.partId, bp.assemblyPose]),
-    );
-    return parts.map((p, idx) => {
-      const preset = poseMap.get(p.part_id);
-      if (preset) {
-        return {
-          partId: p.part_id,
-          position: preset.position,
-          quaternion: preset.quaternion,
-          scale: preset.scale,
-        };
-      }
-      return {
-        partId: p.part_id,
-        position: [0, 0.25 + idx * 0.28, 0],
-        quaternion: [0, 0, 0, 1],
-        scale: [1, 1, 1],
-      };
-    });
-  }
-
+function autoLayoutVehicleParts(parts: readonly PartRow[]): PartTransform[] {
   let frontCount = 0;
   let rearCount = 0;
   let topCount = 0;
@@ -326,8 +300,53 @@ export class VillageRoom extends Server<Env> {
 
       CREATE INDEX IF NOT EXISTS idx_rounds_created ON rounds (created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_pile_created ON pile_items (created_at ASC);
+      CREATE TABLE IF NOT EXISTS rate_window (ts INTEGER NOT NULL);
     `);
     this.schemaReady = true;
+  }
+
+  private collectRowR2Keys(rows: readonly Pick<PileRow, "glb_url" | "compound_json">[]): string[] {
+    const out = new Set<string>();
+    for (const r of rows) {
+      const k = extractManagedR2Key(r.glb_url);
+      if (k) out.add(k);
+      if (r.compound_json) {
+        for (const cp of parseJson<CompoundPartSpec[]>(r.compound_json, [])) {
+          const ck = extractManagedR2Key(cp.glbUrl);
+          if (ck) out.add(ck);
+        }
+      }
+    }
+    return Array.from(out);
+  }
+
+  private sweepUnreferencedR2Keys(candidates: readonly string[]): void {
+    if (candidates.length === 0) return;
+    const activePile = this.ctx.storage.sql
+      .exec<Pick<PileRow, "glb_url" | "compound_json">>("SELECT glb_url, compound_json FROM pile_items")
+      .toArray();
+    const stillUsed = new Set(this.collectRowR2Keys(activePile));
+    const latest = this.getLatestRound();
+    if (latest && latest.status !== "coughed") {
+      for (const p of this.getRoundParts(latest.id)) {
+        const pk = extractManagedR2Key(p.glb_url);
+        if (pk) stillUsed.add(pk);
+      }
+    }
+    const doomed = candidates.filter((k) => !stillUsed.has(k));
+    if (doomed.length > 0) {
+      this.ctx.waitUntil(this.env.ARTIFACTS.delete(doomed));
+    }
+  }
+
+  private clearLoosePartItems(): void {
+    const oldParts = this.ctx.storage.sql
+      .exec<Pick<PileRow, "glb_url" | "compound_json">>(
+        "SELECT glb_url, compound_json FROM pile_items WHERE kind = 'part'",
+      )
+      .toArray();
+    this.ctx.storage.sql.exec("DELETE FROM pile_items WHERE kind = 'part'");
+    this.sweepUnreferencedR2Keys(this.collectRowR2Keys(oldParts));
   }
 
   onStart(): void {
@@ -382,9 +401,37 @@ export class VillageRoom extends Server<Env> {
       return Response.json(this.buildSnapshot(role));
     }
 
+    if (request.method === "POST" && url.pathname.endsWith("/rate-check")) {
+      const now = Date.now();
+      this.ctx.storage.sql.exec("DELETE FROM rate_window WHERE ts < ?", now - 60_000);
+      const row = this.ctx.storage.sql
+        .exec<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM rate_window")
+        .one();
+      if (row.cnt >= PUBLIC_ROOM_WRITES_PER_MIN) {
+        return Response.json(
+          { error: `Room compile/seed limit (${PUBLIC_ROOM_WRITES_PER_MIN}/min) reached. Wait a moment.` },
+          { status: 429 },
+        );
+      }
+      this.ctx.storage.sql.exec("INSERT INTO rate_window (ts) VALUES (?)", now);
+      return Response.json({ ok: true });
+    }
+
     if (request.method === "POST" && url.pathname.endsWith("/seed")) {
       if (url.searchParams.get("reset") === "1") {
+        const allPile = this.ctx.storage.sql
+          .exec<Pick<PileRow, "glb_url" | "compound_json">>("SELECT glb_url, compound_json FROM pile_items")
+          .toArray();
+        const allParts = this.ctx.storage.sql
+          .exec<{ glb_url: string }>("SELECT glb_url FROM round_parts")
+          .toArray();
+        const keys = new Set(this.collectRowR2Keys(allPile));
+        for (const p of allParts) {
+          const k = extractManagedR2Key(p.glb_url);
+          if (k) keys.add(k);
+        }
         this.ctx.storage.sql.exec("DELETE FROM pile_items; DELETE FROM round_parts; DELETE FROM rounds;");
+        if (keys.size > 0) this.ctx.waitUntil(this.env.ARTIFACTS.delete(Array.from(keys)));
       }
       const seeded = this.seedWorkshopRound(true);
       return Response.json({ ok: true, round: seeded }, { status: 200 });
@@ -527,7 +574,6 @@ export class VillageRoom extends Server<Env> {
     const roundId = `r-workshop-${recipe.slug}-${countRow.cnt + 1}`;
     const createdAt = Date.now();
 
-    this.ctx.storage.sql.exec("DELETE FROM pile_items WHERE kind = 'part'");
     this.ctx.storage.sql.exec(
       `INSERT INTO rounds (id, tale, whisper, status, expected_parts, artifact_key, artifact_url, created_at)
        VALUES (?, ?, ?, 'eating', ?, NULL, NULL, ?)`,
@@ -537,6 +583,7 @@ export class VillageRoom extends Server<Env> {
       recipe.parts.length,
       createdAt
     );
+    this.clearLoosePartItems();
 
     const summary: RoundSummary = {
       id: roundId,
@@ -651,8 +698,7 @@ export class VillageRoom extends Server<Env> {
     // Built-in Scrap Blacksmith auto-assembly whenever no external assembler WS is attached
     if (!this.hasConnectedAssembler()) {
       const seededRecipe = findWorkshopRecipe(round.id);
-      const scultaRecipe = findScultaRecipe(round.id);
-      const transforms = autoLayoutVehicleParts(allParts, scultaRecipe);
+      const transforms = autoLayoutVehicleParts(allParts);
       this.handleEvent("assembler", {
         type: "assembly_ready",
         roundId: round.id,
@@ -670,16 +716,20 @@ export class VillageRoom extends Server<Env> {
       .one();
     if (countRow.cnt <= MAX_PILE_ROWS) return;
     const excess = countRow.cnt - MAX_PILE_ROWS;
-    this.ctx.storage.sql.exec(
-      `DELETE FROM pile_items
-       WHERE id IN (
-         SELECT id FROM pile_items
+    const doomedRows = this.ctx.storage.sql
+      .exec<Pick<PileRow, "id" | "glb_url" | "compound_json">>(
+        `SELECT id, glb_url, compound_json FROM pile_items
          WHERE kind != 'part'
          ORDER BY created_at ASC
-         LIMIT ?
-       )`,
-      excess
-    );
+         LIMIT ?`,
+        excess,
+      )
+      .toArray();
+    if (doomedRows.length === 0) return;
+    for (const r of doomedRows) {
+      this.ctx.storage.sql.exec("DELETE FROM pile_items WHERE id = ?", r.id);
+    }
+    this.sweepUnreferencedR2Keys(this.collectRowR2Keys(doomedRows));
   }
 
   private buildSnapshot(role: BotRole): SnapshotMessage {
@@ -724,6 +774,12 @@ export class VillageRoom extends Server<Env> {
           return { ok: false, status: 403, error: "Only wizard role may start a round." };
         }
         const roundId = sanitizeId(msg.roundId || `r-${Date.now()}`);
+        if (!roundId) {
+          return { ok: false, status: 400, error: "Invalid roundId." };
+        }
+        if (this.getRound(roundId)) {
+          return { ok: false, status: 409, error: `Round ${roundId} already exists.` };
+        }
         const tale = String(msg.tale || "").trim();
         const whisper = String(msg.whisper || "").trim();
         const expectedParts = Math.max(1, Math.min(16, Math.round(msg.expectedParts || 3)));
@@ -731,10 +787,6 @@ export class VillageRoom extends Server<Env> {
           return { ok: false, status: 400, error: "tale and whisper are required." };
         }
         const createdAt = Date.now();
-
-        // Clear any leftover uneaten loose round-parts from prior unfinished rounds
-        // while leaving permanent slop and coughed artifacts untouched in the pile.
-        this.ctx.storage.sql.exec("DELETE FROM pile_items WHERE kind = 'part'");
 
         this.ctx.storage.sql.exec(
           `INSERT INTO rounds (id, tale, whisper, status, expected_parts, artifact_key, artifact_url, created_at)
@@ -745,6 +797,9 @@ export class VillageRoom extends Server<Env> {
           expectedParts,
           createdAt
         );
+        // Clear leftover uneaten loose round-parts from prior unfinished rounds
+        // only after the new round row is persisted, and sweep their R2 objects.
+        this.clearLoosePartItems();
 
         const fullSummary: RoundSummary = {
           id: roundId,
@@ -777,8 +832,15 @@ export class VillageRoom extends Server<Env> {
         if (round.status === "assembling" || round.status === "coughed") {
           return { ok: false, status: 409, error: `Round ${round.id} is already ${round.status}.` };
         }
+        const latest = this.getLatestRound();
+        if (latest && latest.id !== round.id) {
+          return { ok: false, status: 409, error: `Round ${round.id} was superseded by ${latest.id}.` };
+        }
 
         const partId = sanitizeId(msg.partId);
+        if (!partId) {
+          return { ok: false, status: 400, error: "Invalid partId." };
+        }
         const label = String(msg.label || partId).slice(0, 64);
         const sizeMeters: Vec3 = msg.sizeMeters ?? [0.45, 0.45, 0.45];
         const sizeJson = JSON.stringify(sizeMeters);
@@ -888,6 +950,15 @@ export class VillageRoom extends Server<Env> {
           return { ok: false, status: 403, error: "Bot authentication required to yeet slop." };
         }
         const id = sanitizeId(msg.id || `slop-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`);
+        if (!id) {
+          return { ok: false, status: 400, error: "Invalid slop id." };
+        }
+        const existingSlop = this.ctx.storage.sql
+          .exec<{ id: string }>("SELECT id FROM pile_items WHERE id = ?", id)
+          .toArray();
+        if (existingSlop.length > 0) {
+          return { ok: false, status: 409, error: `Pile item ${id} already exists.` };
+        }
         const label = String(msg.label || "slop").slice(0, 64);
         const position = msg.position ?? deterministicDropPos(id, 4.4);
         const rotation = deterministicRot(id);
@@ -993,6 +1064,13 @@ export class VillageRoom extends Server<Env> {
         if (!round) {
           return { ok: false, status: 404, error: `Unknown round: ${msg.roundId}` };
         }
+        if (round.status !== "assembling") {
+          return {
+            ok: false,
+            status: 409,
+            error: `Round ${round.id} is in status '${round.status}' (expected 'assembling').`,
+          };
+        }
         const allParts = this.getRoundParts(round.id);
         const uneaten = allParts.filter((p) => p.eaten === 0);
         if (uneaten.length > 0 || allParts.length === 0) {
@@ -1002,16 +1080,22 @@ export class VillageRoom extends Server<Env> {
             error: "Potato Goblin must eat every piece from this round before coughing.",
           };
         }
+        if (!Array.isArray(msg.transforms)) {
+          return { ok: false, status: 400, error: "transforms must be an array." };
+        }
+
+        const isFiniteVec = (v: unknown, len: number): boolean =>
+          Array.isArray(v) && v.length === len && v.every((n) => typeof n === "number" && Number.isFinite(n));
 
         const partById = new Map(allParts.map((p) => [p.part_id, p]));
         const seenPartIds = new Set<string>();
         const validTransforms: PartTransform[] = [];
         for (const t of msg.transforms) {
-          if (!partById.has(t.partId)) {
+          if (!t || !partById.has(t.partId)) {
             return {
               ok: false,
               status: 400,
-              error: `Assembler referenced unknown partId ${t.partId} for round ${round.id}.`,
+              error: `Assembler referenced unknown partId ${t?.partId} for round ${round.id}.`,
             };
           }
           if (seenPartIds.has(t.partId)) {
@@ -1021,14 +1105,15 @@ export class VillageRoom extends Server<Env> {
               error: `Duplicate transform for partId ${t.partId} in round ${round.id}.`,
             };
           }
+          if (!isFiniteVec(t.position, 3) || !isFiniteVec(t.quaternion, 4) || !isFiniteVec(t.scale, 3)) {
+            return {
+              ok: false,
+              status: 400,
+              error: `Invalid transform vectors for partId ${t.partId}.`,
+            };
+          }
           seenPartIds.add(t.partId);
           validTransforms.push(t);
-          this.ctx.storage.sql.exec(
-            "UPDATE round_parts SET transform_json = ? WHERE round_id = ? AND part_id = ?",
-            JSON.stringify(t),
-            round.id,
-            t.partId
-          );
         }
 
         if (validTransforms.length !== allParts.length) {
@@ -1037,6 +1122,15 @@ export class VillageRoom extends Server<Env> {
             status: 400,
             error: `Assembler must place all ${allParts.length} eaten parts (got ${validTransforms.length}).`,
           };
+        }
+
+        for (const t of validTransforms) {
+          this.ctx.storage.sql.exec(
+            "UPDATE round_parts SET transform_json = ? WHERE round_id = ? AND part_id = ?",
+            JSON.stringify(t),
+            round.id,
+            t.partId
+          );
         }
 
         const compoundParts: CompoundPartSpec[] = validTransforms.map((t) => {

@@ -88,6 +88,7 @@ class WorkshopVoiceDirector {
         this.unlocked = true;
         window.removeEventListener("pointerdown", unlock);
         window.removeEventListener("keydown", unlock);
+        void this.pumpPlayback();
       };
       window.addEventListener("pointerdown", unlock, { once: true, passive: true });
       window.addEventListener("keydown", unlock, { once: true, passive: true });

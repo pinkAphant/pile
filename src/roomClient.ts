@@ -85,6 +85,7 @@ export function connectVillageRoom(callbacks: RoomCallbacks): () => void {
         break;
       }
       case "part_dropped": {
+        sentEatKeys.delete(`${msg.part.roundId}:${msg.part.partId}`);
         const existing = roundParts.value.filter((p) => p.partId !== msg.part.partId);
         roundParts.value = [...existing, msg.part];
         if (activeRound.value && activeRound.value.id === msg.part.roundId) {
@@ -157,15 +158,13 @@ export function connectVillageRoom(callbacks: RoomCallbacks): () => void {
   };
 }
 
-export function sendGoblinEat(roundId: string, partId: string): void {
+export function sendGoblinEat(roundId: string, partId: string): boolean {
   const key = `${roundId}:${partId}`;
-  if (sentEatKeys.has(key)) return;
-  sentEatKeys.add(key);
-
+  if (sentEatKeys.has(key)) return false;
   if (!activeSocket || activeSocket.readyState !== WebSocket.OPEN) {
-    sentEatKeys.delete(key);
-    return;
+    return false;
   }
+  sentEatKeys.add(key);
 
   const msg: ClientMessage = {
     type: "goblin_eat",
@@ -173,6 +172,7 @@ export function sendGoblinEat(roundId: string, partId: string): void {
     partId,
   };
   activeSocket.send(JSON.stringify(msg));
+  return true;
 }
 
 export async function requestNextWorkshopRound(): Promise<void> {
@@ -180,18 +180,4 @@ export async function requestNextWorkshopRound(): Promise<void> {
   await fetch(`/api/rooms/${encodeURIComponent(room)}/seed`, {
     method: "POST",
   }).catch(() => undefined);
-}
-
-export async function requestNextScultaRound(slug?: string): Promise<Record<string, unknown> | null> {
-  const room = getRoomId();
-  const qs = slug ? `?slug=${encodeURIComponent(slug)}` : "";
-  try {
-    const res = await fetch(`/api/rooms/${encodeURIComponent(room)}/sculta-seed${qs}`, {
-      method: "POST",
-    });
-    if (!res.ok) return null;
-    return (await res.json()) as Record<string, unknown>;
-  } catch {
-    return null;
-  }
 }

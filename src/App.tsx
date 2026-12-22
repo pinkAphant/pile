@@ -1,22 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import {
-  ConvexHullCollider,
   CuboidCollider,
   RigidBody,
   type RapierRigidBody,
 } from "@react-three/rapier";
 import {
-  GLASS_PANE,
   cloneKhrBundle,
-  createPristineVehicleDamage,
   disposeKhrBundle,
-  getGlassPaneState,
-  ratchetGlassHit,
   rollDeterministicJunkWreck,
   type KhrAssetBundle,
-  type VehicleDamageWords,
 } from "@khr3/core";
 import {
   Actor,
@@ -39,16 +33,7 @@ import {
   useWorld,
   type EcctrlHandle,
 } from "@pinkaphant/kolmo";
-import {
-  ECCTRL_EXCLUDE_RAY_USERDATA,
-  applyLaminatedGlassShader,
-  createLaminatedGlassUniforms,
-  ensureMeterTangentUv2,
-  fractureGlassPaneVoronoi,
-  stampLaminatedGlassCrack,
-  type GlassVoronoiShard,
-  type LaminatedGlassUniforms,
-} from "@pinkaphant/kolmo/shatter";
+import { ECCTRL_EXCLUDE_RAY_USERDATA } from "@pinkaphant/kolmo/shatter";
 import { EcctrlAnimationStateController } from "@pinkaphant/ecctrl";
 import type { PersistentPileItem } from "../shared/protocol";
 import { PotatoGoblin, SeatedPotatoDriver } from "./PotatoGoblin";
@@ -62,11 +47,10 @@ import {
 } from "./khrPileCompiler";
 import {
   connectVillageRoom,
-  requestNextScultaRound,
   requestNextWorkshopRound,
   sendGoblinEat,
 } from "./roomClient";
-import { sendImageToLocalDustBridge, yeetScultaToRoom } from "./scultaBrowser";
+import { sendImageToLocalDustBridge } from "./dustBridge";
 import { activeRound, characterYawQuarterTurns, forcedEmote } from "./state";
 import { workshopVoices } from "./workshopVoices";
 import {
@@ -86,113 +70,9 @@ const _mouthPos = new THREE.Vector3();
   warm.destroy();
 }
 const _mouthDir = new THREE.Vector3();
-const _localHit = new THREE.Vector3();
-const _shardWorldPos = new THREE.Vector3();
-const _shardWorldQuat = new THREE.Quaternion();
-const _shardOffset = new THREE.Vector3();
 
-interface ActiveGlassShard {
-  readonly key: string;
-  readonly shard: GlassVoronoiShard;
-  readonly position: [number, number, number];
-  readonly quaternion: [number, number, number, number];
-  readonly linearVelocity: [number, number, number];
-}
-
-function BreakableGlassPane({
-  pane,
-  onShardBurst,
-}: {
-  readonly pane: GlassPaneSpawn;
-  readonly onShardBurst: (shards: readonly ActiveGlassShard[]) => void;
-}) {
-  const meshRef = useRef<THREE.Mesh>(null);
-  const dmgRef = useRef<VehicleDamageWords>(createPristineVehicleDamage(0x31));
-  const [shattered, setShattered] = useState(false);
-
-  const { geometry, material, uniforms } = useMemo(() => {
-    const geo = new THREE.BoxGeometry(pane.widthM, pane.heightM, 0.016, 2, 2, 1);
-    ensureMeterTangentUv2(geo);
-    const u: LaminatedGlassUniforms = createLaminatedGlassUniforms();
-    const mat = new THREE.MeshPhysicalMaterial({
-      color: "#dbeafe",
-      roughness: 0.12,
-      metalness: 0.05,
-      transmission: 0.55,
-      transparent: true,
-      opacity: 0.78,
-    });
-    applyLaminatedGlassShader(mat, u);
-    return { geometry: geo, material: mat, uniforms: u };
-  }, [pane.widthM, pane.heightM]);
-
-  useEffect(() => {
-    const mesh = meshRef.current;
-    if (!mesh) return;
-    mesh.userData.__kolmoGlassStrike = (worldPoint: THREE.Vector3, aimDir: THREE.Vector3) => {
-      if (shattered) return;
-      const next = ratchetGlassHit(dmgRef.current, GLASS_PANE.Windshield, 85, true);
-      dmgRef.current = next;
-      const st = getGlassPaneState(next, GLASS_PANE.Windshield);
-      _localHit.copy(worldPoint);
-      mesh.worldToLocal(_localHit);
-
-      if (st < 3) {
-        stampLaminatedGlassCrack(uniforms, _localHit.x, _localHit.y, 0.34, 1.0);
-        return;
-      }
-
-      const result = fractureGlassPaneVoronoi({
-        widthM: pane.widthM,
-        heightM: pane.heightM,
-        impactPoint: [_localHit.x, _localHit.y],
-        seedCount: 16,
-        rngSeed: 1337,
-      });
-      mesh.getWorldPosition(_shardWorldPos);
-      mesh.getWorldQuaternion(_shardWorldQuat);
-      const burst: ActiveGlassShard[] = result.shards.map((sh: GlassVoronoiShard, idx: number) => {
-        _shardOffset
-          .set(sh.localOffset[0], sh.localOffset[1], sh.localOffset[2])
-          .applyQuaternion(_shardWorldQuat);
-        return {
-          key: `${pane.id}-shard-${idx}-${Date.now()}`,
-          shard: sh,
-          position: [
-            _shardWorldPos.x + _shardOffset.x,
-            _shardWorldPos.y + _shardOffset.y,
-            _shardWorldPos.z + _shardOffset.z,
-          ],
-          quaternion: [
-            _shardWorldQuat.x,
-            _shardWorldQuat.y,
-            _shardWorldQuat.z,
-            _shardWorldQuat.w,
-          ],
-          linearVelocity: [
-            _shardOffset.x * 3.5 + aimDir.x * 4.5,
-            Math.max(1.2, _shardOffset.y * 3.5 + 2.0),
-            _shardOffset.z * 3.5 + aimDir.z * 4.5,
-          ],
-        };
-      });
-      setShattered(true);
-      onShardBurst(burst);
-    };
-    return () => {
-      delete mesh.userData.__kolmoGlassStrike;
-    };
-  }, [pane, shattered, uniforms, onShardBurst]);
-
-  useEffect(() => {
-    return () => {
-      geometry.dispose();
-      material.dispose();
-    };
-  }, [geometry, material]);
-
-  if (shattered) return null;
-
+function BreakableGlassPane({ pane }: { readonly pane: GlassPaneSpawn }) {
+  // Handled natively by @pinkaphant/kolmo <Toolgun mode="shatter"> via mesh name (`glass_*`) + transmission.
   return (
     <RigidBody
       type="fixed"
@@ -201,14 +81,17 @@ function BreakableGlassPane({
       rotation={[0, pane.rotationY, 0]}
     >
       <CuboidCollider args={[pane.widthM * 0.5, pane.heightM * 0.5, 0.015]} />
-      <mesh
-        ref={meshRef}
-        name={`glass_${pane.id}`}
-        geometry={geometry}
-        material={material}
-        castShadow
-        receiveShadow
-      />
+      <mesh name={`glass_${pane.id}`} castShadow receiveShadow>
+        <boxGeometry args={[pane.widthM, pane.heightM, 0.016, 2, 2, 1]} />
+        <meshPhysicalMaterial
+          color="#dbeafe"
+          roughness={0.12}
+          metalness={0.05}
+          transmission={0.55}
+          transparent
+          opacity={0.78}
+        />
+      </mesh>
     </RigidBody>
   );
 }
@@ -410,7 +293,6 @@ function WorkshopScene({
   const partBodiesRef = useRef(
     new Map<string, { roundId: string; partId: string; body: RapierRigidBody }>(),
   );
-  const [glassShards, setGlassShards] = useState<readonly ActiveGlassShard[]>([]);
 
   useFrame(() => {
     if (!wreckInitializedRef.current) {
@@ -447,10 +329,6 @@ function WorkshopScene({
       }
     }
   });
-
-  const handleShardBurst = useCallback((burst: readonly ActiveGlassShard[]) => {
-    setGlassShards((prev) => [...prev.slice(-36), ...burst]);
-  }, []);
 
   return (
     <>
@@ -500,36 +378,7 @@ function WorkshopScene({
       ))}
 
       {layout.glassPanes.map((pane) => (
-        <BreakableGlassPane
-          key={pane.id}
-          pane={pane}
-          onShardBurst={handleShardBurst}
-        />
-      ))}
-
-      {glassShards.map((s) => (
-        <RigidBody
-          key={s.key}
-          type="dynamic"
-          colliders={false}
-          position={s.position}
-          quaternion={s.quaternion}
-          linearVelocity={s.linearVelocity}
-          mass={Math.max(0.25, s.shard.volumeApproxM3 * 2500)}
-          userData={ECCTRL_EXCLUDE_RAY_USERDATA}
-        >
-          <ConvexHullCollider args={[s.shard.hullVertices]} friction={0.5} restitution={0.2} />
-          <mesh geometry={s.shard.geometry} userData={ECCTRL_EXCLUDE_RAY_USERDATA} castShadow>
-            <meshPhysicalMaterial
-              color="#dbeafe"
-              roughness={0.12}
-              metalness={0.05}
-              transmission={0.55}
-              transparent
-              opacity={0.78}
-            />
-          </mesh>
-        </RigidBody>
+        <BreakableGlassPane key={pane.id} pane={pane} />
       ))}
 
       {roomItems.map((item) => {
@@ -565,8 +414,8 @@ export default function App() {
       },
       onPartDropped: (msg) => {
         setRoomItems((prev) => {
-          if (prev.some((i) => i.id === msg.pileItem.id)) return prev;
-          return [...prev, msg.pileItem];
+          const rest = prev.filter((i) => i.id !== msg.pileItem.id);
+          return [...rest, msg.pileItem];
         });
       },
       onSlopDropped: (msg) => {
@@ -652,8 +501,6 @@ export default function App() {
       }
       if (e.code === "KeyG") {
         void requestNextWorkshopRound();
-      } else if (e.code === "KeyF") {
-        void requestNextScultaRound();
       } else if (e.code === "KeyM") {
         workshopVoices.toggleMute();
       } else if (e.code === "KeyR") {
@@ -663,14 +510,7 @@ export default function App() {
 
     const handleIncomingFiles = async (files: FileList | File[]) => {
       for (const file of Array.from(files)) {
-        const low = file.name.toLowerCase();
-        if (low.endsWith(".sculta") || low.endsWith(".pipe")) {
-          eCatch(async () => {
-            const code = await file.text();
-            const label = file.name.replace(/\.(sculta|pipe)$/i, "");
-            await yeetScultaToRoom({ kind: "slop", label, code });
-          });
-        } else if (file.type.startsWith("image/")) {
+        if (file.type.startsWith("image/")) {
           sendImageToLocalDustBridge(file, "round").catch((err) => {
             console.warn("[Dust M1 Bridge]", err);
           });
@@ -678,19 +518,17 @@ export default function App() {
       }
     };
 
-    const eCatch = (fn: () => Promise<void>) => {
-      fn().catch((err) => console.warn("[pile drop/paste]", err));
+    const onDragOver = (e: DragEvent) => {
+      if (e.dataTransfer?.types?.includes("Files")) {
+        e.preventDefault();
+      }
     };
 
     const onDrop = (e: DragEvent) => {
       const files = e.dataTransfer?.files;
       if (!files || files.length === 0) return;
-      const hasCustom = Array.from(files).some(
-        (f) =>
-          f.type.startsWith("image/") ||
-          /\.(sculta|pipe)$/i.test(f.name),
-      );
-      if (!hasCustom) return; // let <Game dropSpawn> handle .glb drops natively
+      const hasImages = Array.from(files).some((f) => f.type.startsWith("image/"));
+      if (!hasImages) return; // let <Game dropSpawn> handle .glb drops natively
       e.preventDefault();
       e.stopPropagation();
       void handleIncomingFiles(files);
@@ -704,21 +542,16 @@ export default function App() {
       const files = e.clipboardData?.files;
       if (files && files.length > 0) {
         void handleIncomingFiles(files);
-        return;
-      }
-      const text = e.clipboardData?.getData("text/plain")?.trim() ?? "";
-      if (text && /=\s*(box|cyl|cone|pipe|sphere|gear|revolve|extrude2d|loft|sweep|torus)\s*\(/.test(text)) {
-        eCatch(async () => {
-          await yeetScultaToRoom({ kind: "slop", label: "Pasted Sculta CAD", code: text });
-        });
       }
     };
 
     window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("dragover", onDragOver);
     window.addEventListener("drop", onDrop, { capture: true });
     window.addEventListener("paste", onPaste);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("dragover", onDragOver);
       window.removeEventListener("drop", onDrop, { capture: true });
       window.removeEventListener("paste", onPaste);
     };

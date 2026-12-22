@@ -23,13 +23,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 import json
 import math
+import os
 from pathlib import Path
 import sys
-import tempfile
+import threading
 import time
 import urllib.parse
 import urllib.request
+import uuid
 from typing import Any
+
+MAX_REQUEST_BYTES = 20 * 1024 * 1024
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 COMFY_DUST_DIR = REPO_ROOT / "comfyui-dust"
@@ -65,6 +69,7 @@ class Dust2BM1Runner:
         self.model: Any = None
         self.processor: Any = None
         self.device: str = "cpu"
+        self._lock = threading.Lock()
 
     def ensure_loaded(self) -> None:
         if self.model is not None:
@@ -95,47 +100,54 @@ class Dust2BM1Runner:
     ) -> str:
         import torch
 
-        self.ensure_loaded()
-        head = make_dust_header(form=form, joints=joints)
-        head_json = json.dumps(head, separators=(",", ":"), ensure_ascii=False)
+        with self._lock:
+            self.ensure_loaded()
+            head = make_dust_header(form=form, joints=joints)
+            head_json = json.dumps(head, separators=(",", ":"), ensure_ascii=False)
 
-        user_content: list[dict[str, Any]] = [{"type": "text", "text": head_json + "\n\n"}]
-        if pil_images:
-            for idx, img in enumerate(pil_images):
-                if idx > 0:
-                    user_content.append({"type": "text", "text": "\n"})
-                user_content.append({"type": "image", "image": img})
-        elif description:
-            user_content = [{"type": "text", "text": f"{head_json}\n\n{description.strip()}"}]
-        else:
-            raise ValueError("Provide either description or pil_images.")
+            user_content: list[dict[str, Any]] = [{"type": "text", "text": head_json + "\n\n"}]
+            if pil_images:
+                for idx, img in enumerate(pil_images):
+                    if idx > 0:
+                        user_content.append({"type": "text", "text": "\n"})
+                    user_content.append({"type": "image", "image": img})
+            elif description:
+                user_content = [{"type": "text", "text": f"{head_json}\n\n{description.strip()}"}]
+            else:
+                raise ValueError("Provide either description or pil_images.")
 
-        messages = [
-            {"role": "system", "content": "You are a Sandflow 3D model."},
-            {"role": "user", "content": user_content},
-        ]
-        chat_text = self.processor.apply_chat_template(
-            messages, tokenize=False, add_generation_prompt=True
-        )
-        inputs = self.processor(
-            text=[chat_text],
-            images=pil_images if pil_images else None,
-            padding=True,
-            return_tensors="pt",
-        ).to(self.device)
-
-        do_sample = temperature > 0.0
-        with torch.inference_mode():
-            out_ids = self.model.generate(
-                **inputs,
-                max_new_tokens=max_new_tokens,
-                do_sample=do_sample,
-                temperature=temperature if do_sample else None,
+            messages = [
+                {"role": "system", "content": "You are a Sandflow 3D model."},
+                {"role": "user", "content": user_content},
+            ]
+            chat_text = self.processor.apply_chat_template(
+                messages, tokenize=False, add_generation_prompt=True
             )
-        gen_ids = out_ids[0, inputs.input_ids.shape[1] :]
-        return self.processor.decode(
-            gen_ids, skip_special_tokens=True, clean_up_tokenization_spaces=False
-        )
+            inputs = self.processor(
+                text=[chat_text],
+                images=pil_images if pil_images else None,
+                padding=True,
+                return_tensors="pt",
+            ).to(self.device)
+
+            do_sample = temperature > 0.0
+            gen_kwargs: dict[str, Any] = {"max_new_tokens": max_new_tokens, "do_sample": do_sample}
+            if do_sample:
+                gen_kwargs["temperature"] = temperature
+            with torch.inference_mode():
+                out_ids = self.model.generate(**inputs, **gen_kwargs)
+            gen_ids = out_ids[0, inputs.input_ids.shape[1] :]
+            return self.processor.decode(
+                gen_ids, skip_special_tokens=True, clean_up_tokenization_spaces=False
+            )
+
+
+def cf_access_headers() -> dict[str, str]:
+    cid = os.environ.get("CF_ACCESS_CLIENT_ID", "").strip()
+    csec = os.environ.get("CF_ACCESS_CLIENT_SECRET", "").strip()
+    if cid and csec:
+        return {"CF-Access-Client-Id": cid, "CF-Access-Client-Secret": csec}
+    return {}
 
 
 def compile_and_yeet_to_pile(
@@ -159,10 +171,12 @@ def compile_and_yeet_to_pile(
         raise RuntimeError(f"Sand3D execution failed ({res.status}): {res.error}\n{res.log[-1500:]}")
 
     base = pile_url.rstrip("/")
+    room_slug = urllib.parse.quote(room, safe="")
+    auth = cf_access_headers()
     if mode == "round":
-        round_id = f"r-dust-{int(time.time())}"
+        round_id = f"r-dust-{int(time.time() * 1000)}-{uuid.uuid4().hex[:6]}"
         start_req = urllib.request.Request(
-            f"{base}/api/rooms/{room}/event",
+            f"{base}/api/rooms/{room_slug}/event",
             data=json.dumps(
                 {
                     "role": "wizard",
@@ -176,7 +190,7 @@ def compile_and_yeet_to_pile(
                 }
             ).encode("utf-8"),
             method="POST",
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", **auth},
         )
         urllib.request.urlopen(start_req, timeout=20).read()
         qs = urllib.parse.urlencode(
@@ -192,10 +206,10 @@ def compile_and_yeet_to_pile(
         qs = urllib.parse.urlencode({"kind": "slop", "label": label, "pos": "0.0,3.4,1.2"})
 
     yeet_req = urllib.request.Request(
-        f"{base}/api/rooms/{room}/yeet?{qs}",
+        f"{base}/api/rooms/{room_slug}/yeet?{qs}",
         data=res.glb,
         method="POST",
-        headers={"Content-Type": "model/gltf-binary"},
+        headers={"Content-Type": "model/gltf-binary", **auth},
     )
     with urllib.request.urlopen(yeet_req, timeout=30) as resp:
         yeeted = json.loads(resp.read().decode("utf-8"))
@@ -209,6 +223,29 @@ def compile_and_yeet_to_pile(
         "program": program,
         "pile": yeeted,
     }
+
+
+def _allowed_pile_url(raw_url: str, default_pile_url: str) -> str:
+    parsed = urllib.parse.urlparse(raw_url)
+    default_parsed = urllib.parse.urlparse(default_pile_url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("pileUrl must be an http(s) URL.")
+    is_loopback = parsed.hostname in ("127.0.0.1", "localhost", "::1")
+    same_origin = (parsed.scheme, parsed.netloc) == (default_parsed.scheme, default_parsed.netloc)
+    if not (is_loopback or same_origin):
+        raise ValueError(f"pileUrl origin not allowed (expected {default_pile_url} or localhost).")
+    return raw_url
+
+
+def _read_bounded_body(handler: BaseHTTPRequestHandler) -> bytes:
+    raw_len = handler.headers.get("Content-Length", "0")
+    try:
+        length = int(raw_len)
+    except ValueError as exc:
+        raise ValueError("Invalid Content-Length header.") from exc
+    if length < 0 or length > MAX_REQUEST_BYTES:
+        raise ValueError(f"Request body exceeds {MAX_REQUEST_BYTES} bytes.")
+    return handler.rfile.read(length)
 
 
 def serve_bridge(runner: Dust2BM1Runner, host: str, port: int, default_pile_url: str) -> None:
@@ -236,11 +273,13 @@ def serve_bridge(runner: Dust2BM1Runner, host: str, port: int, default_pile_url:
         def do_POST(self) -> None:  # noqa: N802
             try:
                 if self.path.startswith("/dust/text"):
-                    length = int(self.headers.get("Content-Length", "0"))
-                    body = json.loads(self.rfile.read(length).decode("utf-8"))
+                    body = json.loads(_read_bounded_body(self).decode("utf-8"))
                     prompt_text = str(body.get("prompt", "")).strip()
                     room = str(body.get("room", "village"))
-                    pile_url = str(body.get("pileUrl", default_pile_url))
+                    pile_url = _allowed_pile_url(
+                        str(body.get("pileUrl", default_pile_url)),
+                        default_pile_url,
+                    )
                     mode = str(body.get("mode", "round"))
                     form = str(body.get("form", "parts"))
                     joints = bool(body.get("joints", False))
@@ -262,9 +301,10 @@ def serve_bridge(runner: Dust2BM1Runner, host: str, port: int, default_pile_url:
                     return
 
                 if self.path.startswith("/dust/image"):
-                    length = int(self.headers.get("Content-Length", "0"))
                     content_type = self.headers.get("Content-Type", "")
-                    raw_body = self.rfile.read(length)
+                    if "\r" in content_type or "\n" in content_type:
+                        raise ValueError("Invalid Content-Type header.")
+                    raw_body = _read_bounded_body(self)
                     header_bytes = f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode("utf-8")
                     msg = BytesParser(policy=default_email_policy).parsebytes(header_bytes + raw_body)
 
@@ -285,7 +325,10 @@ def serve_bridge(runner: Dust2BM1Runner, host: str, port: int, default_pile_url:
                         raise ValueError("Missing 'image' file in multipart upload.")
                     label = Path(filename).stem[:42] or "Picture Contraption"
                     room = fields.get("room", "village")
-                    pile_url = fields.get("pileUrl", default_pile_url)
+                    pile_url = _allowed_pile_url(
+                        fields.get("pileUrl", default_pile_url),
+                        default_pile_url,
+                    )
                     mode = fields.get("mode", "round")
 
                     pil_img = prepare_dust_pil_image(img_bytes)
