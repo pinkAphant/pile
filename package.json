@@ -8,8 +8,8 @@
     "build": "pnpm typecheck && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit",
-    "cf-typegen": "wrangler types",
-    "deploy": "pnpm build && wrangler deploy"
+    "cf-typegen": "cf workers types",
+    "deploy": "pnpm build && cf deploy"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.19.2",
@@ -33,12 +33,13 @@
     "zustand": "^5.0.14"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "^1.72.1",
+    "@cloudflare/vite-plugin": "^2.2.0",
     "@cloudflare/workers-types": "^5.20261203.1",
     "@types/react": "^19.2.16",
     "@types/react-dom": "^19.2.3",
     "@types/three": "0.184.0",
     "@vitejs/plugin-react": "^6.0.2",
+    "cf": "^1.2.0",
     "typescript": "^5.9.3",
     "vite": "^8.3.8",
     "wrangler": "^4.171.0"

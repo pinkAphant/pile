@@ -7,10 +7,6 @@ Default local dev URL for all scripts is **`http://127.0.0.1:8000`**. Production
 ## Quick Commands
 
 ```bash
-# Live pure-Rust Sculta-Pipe WASM round (~15 ms/part, zero Blender)
-python3 bots/sculta_village.py --auto-eat
-python3 bots/sculta_village.py --base-url https://pile.optimuspi.workers.dev --auto-eat
-
 # Local Apple Silicon M1 Dust 2B image & text bridge (127.0.0.1:5180)
 uv run --python 3.12 --with "transformers>=4.51.0" --with torch --with torchvision --with pillow --with accelerate bots/dust_m1_bridge.py --serve --pile-url https://pile.optimuspi.workers.dev
 
@@ -24,12 +20,9 @@ Walk Potato Goblin through the gold-ringed parts in the browser to feed his mout
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/api/health` | Returns `{ ok, service: "pile", scultaWasm: true, timestamp }` |
-| `GET` | `/api/sculta/spec` | Returns the raw `Sculta-Pipe` language spec from WASM |
+| `GET` | `/api/health` | Returns `{ ok, service: "pile", timestamp }` |
 | `GET` | `/api/rooms/:room/state?role=player\|wizard\|parts\|assembler` | Role-filtered snapshot (`tale` is redacted for `assembler`) |
 | `POST` | `/api/rooms/:room/seed?reset=1` | Seeds a workshop round |
-| `POST` | `/api/rooms/:room/sculta-seed?slug=<slug>` | Compiles & drops a built-in Sculta recipe (`utility-tub-buggy`, `helical-drill-crawler`) |
-| `POST` | `/api/rooms/:room/sculta` | Compiles a structured `prompt` (`@vehicle`/`@prop`), raw `code`, or `parts[]` via WASM and stores `.glb` in R2 |
 | `POST` | `/api/rooms/:room/yeet?kind=part\|slop&...` | Uploads raw binary `.glb` (`Content-Type: model/gltf-binary`, max 25 MB) to R2 and broadcasts |
 | `POST` | `/api/rooms/:room/event` | Submits `{ role, event }` directly to `VillageRoom` DO |
 | `PUT` | `/api/artifacts/<key>.glb` | Uploads a binary `.glb` directly to R2 |
