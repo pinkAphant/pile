@@ -1,8 +1,5 @@
 import { getServerByName, routePartykitRequest } from "partyserver";
 import type { ClientMessage, Vec3 } from "../shared/protocol";
-import { SCULTA_WORKSHOP_RECIPES } from "../shared/scultaRecipes";
-import { buildScultaFromPrompt, looksLikeScultaCode } from "./promptToSculta";
-import { compileScultaScriptToGlb, getScultaLanguageSpec, type CompiledScultaGlb } from "./scultaCompiler";
 import { VillageRoom } from "./village-room";
 
 export { VillageRoom };
@@ -18,21 +15,7 @@ type PileEnv = Env & {
 
 const PUBLIC_ROOM = "village";
 const MAX_GLB_BYTES = 25 * 1024 * 1024;
-const MAX_SCULTA_BODY_BYTES = 64 * 1024;
-const MAX_SCULTA_CODE_CHARS = 16_384;
-const MAX_PROMPT_CHARS = 2_000;
-const MAX_ROUND_PARTS = 16;
 const GLB_MAGIC = 0x46546c67; // "glTF" little-endian
-
-const RING_SPOTS: readonly Vec3[] = [
-  [-1.2, 2.95, -0.85],
-  [0.0, 2.95, -1.85],
-  [1.2, 2.95, -0.85],
-  [-0.65, 3.15, -1.9],
-  [0.65, 3.15, -1.9],
-];
-
-let scultaRecipeCursor = 0;
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -83,12 +66,6 @@ function parseVec3Param(raw: string | null): Vec3 | undefined {
   const parts = raw.split(",").map((v) => Number(v.trim()));
   if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return undefined;
   return [parts[0]!, parts[1]!, parts[2]!];
-}
-
-function toExactArrayBuffer(u8: Uint8Array): ArrayBuffer {
-  const out = new ArrayBuffer(u8.byteLength);
-  new Uint8Array(out).set(u8);
-  return out;
 }
 
 function decodeBase64Url(b64url: string): Uint8Array {
@@ -243,99 +220,6 @@ async function storeGlb(
   return { key, url: `/artifacts/${key}`, bytes: bytes.byteLength };
 }
 
-interface PreparedPart {
-  partId: string;
-  label: string;
-  position: Vec3 | undefined;
-  compiled: CompiledScultaGlb;
-}
-
-async function executeCompiledRound(
-  env: Env,
-  stub: DurableObjectStub,
-  roomId: string,
-  roundId: string,
-  tale: string,
-  whisper: string,
-  preparedParts: readonly PreparedPart[],
-  extra: Record<string, unknown>,
-): Promise<Response> {
-  const startRes = await postRoomEvent(stub, "wizard", {
-    type: "wizard_tale",
-    roundId,
-    tale,
-    whisper,
-    expectedParts: preparedParts.length,
-  });
-  if (!startRes.ok) {
-    return new Response(startRes.body, {
-      status: startRes.status,
-      headers: { "Content-Type": "application/json", ...CORS_HEADERS },
-    });
-  }
-
-  const parts = [];
-  for (const { partId, label, position, compiled } of preparedParts) {
-    const key = `rooms/${roomId}/rounds/${roundId}/parts/${partId}.glb`;
-    const stored = await storeGlb(env, key, toExactArrayBuffer(compiled.glbBytes));
-    const partRes = await postRoomEvent(stub, "parts", {
-      type: "part_yeeted",
-      roundId,
-      partId,
-      label,
-      glbKey: stored.key,
-      glbUrl: stored.url,
-      sizeMeters: compiled.sizeMeters,
-      position,
-    });
-    if (!partRes.ok) {
-      await env.ARTIFACTS.delete(key);
-      return new Response(partRes.body, {
-        status: partRes.status,
-        headers: { "Content-Type": "application/json", ...CORS_HEADERS },
-      });
-    }
-    parts.push({
-      partId,
-      label,
-      url: stored.url,
-      bytes: stored.bytes,
-      sizeMeters: compiled.sizeMeters,
-      verts: compiled.verts,
-      tris: compiled.tris,
-      watertight: compiled.watertight,
-      elapsedMs: compiled.elapsedMs,
-    });
-  }
-
-  return jsonResponse({ ok: true, roundId, tale, whisper, ...extra, parts }, 201);
-}
-
-interface ScultaPartRequest {
-  partId?: string;
-  label?: string;
-  code: string;
-  unit?: string;
-  strict?: boolean;
-  position?: Vec3;
-}
-
-interface ScultaEndpointPayload {
-  kind?: "part" | "slop" | "round";
-  prompt?: string;
-  code?: string;
-  label?: string;
-  roundId?: string;
-  partId?: string;
-  unit?: string;
-  strict?: boolean;
-  scale?: number;
-  position?: Vec3;
-  tale?: string;
-  whisper?: string;
-  parts?: ScultaPartRequest[];
-}
-
 export default {
   async fetch(request: Request, env: PileEnv): Promise<Response> {
     if (request.method === "OPTIONS") {
@@ -352,16 +236,7 @@ export default {
       return jsonResponse({
         ok: true,
         service: "pile",
-        scultaWasm: true,
         timestamp: Date.now(),
-      });
-    }
-
-    if (url.pathname === "/api/sculta/spec" && request.method === "GET") {
-      const spec = await getScultaLanguageSpec();
-      return new Response(spec, {
-        status: 200,
-        headers: { "Content-Type": "text/plain; charset=utf-8", ...CORS_HEADERS },
       });
     }
 
@@ -399,7 +274,7 @@ export default {
     }
 
     const roomMatch = url.pathname.match(
-      /^\/api\/rooms\/([a-zA-Z0-9_-]{1,48})\/(yeet|event|state|seed|sculta|sculta-seed)$/,
+      /^\/api\/rooms\/([a-zA-Z0-9_-]{1,48})\/(yeet|event|state|seed)$/,
     );
     if (roomMatch) {
       const [, roomId, action] = roomMatch;
@@ -429,235 +304,6 @@ export default {
           status: res.status,
           headers: { "Content-Type": "application/json", ...CORS_HEADERS },
         });
-      }
-
-      if (action === "sculta-seed" && request.method === "POST") {
-        if (!authed) {
-          const blocked = await checkPublicWriteQuota(request, env, stub);
-          if (blocked) return blocked;
-        }
-        try {
-          const slugParam = url.searchParams.get("slug");
-          const matched = slugParam
-            ? SCULTA_WORKSHOP_RECIPES.find((r) => r.slug === slugParam)
-            : undefined;
-          const recipe =
-            matched ??
-            SCULTA_WORKSHOP_RECIPES[scultaRecipeCursor++ % SCULTA_WORKSHOP_RECIPES.length]!;
-          const roundId = `r-sculta-${recipe.slug}-${Date.now().toString(36)}`;
-          const prepared = await Promise.all(
-            recipe.parts.map(async (bp) => ({
-              partId: bp.partId,
-              label: bp.label,
-              position: bp.position,
-              compiled: await compileScultaScriptToGlb(bp.code, {
-                unit: bp.unit ?? "m",
-                strict: false,
-              }),
-            })),
-          );
-          return await executeCompiledRound(
-            env,
-            stub,
-            roomId!,
-            roundId,
-            recipe.tale,
-            recipe.whisper,
-            prepared,
-            { engine: "sculta-3d-wasm", slug: recipe.slug },
-          );
-        } catch (err) {
-          return jsonResponse({ error: String(err) }, 400);
-        }
-      }
-
-      if (action === "sculta" && request.method === "POST") {
-        const rawText = await request.text();
-        if (rawText.length > MAX_SCULTA_BODY_BYTES && !authed) {
-          return jsonResponse({ error: "Sculta request exceeds 16 KB public limit." }, 413);
-        }
-        if (!authed) {
-          const blocked = await checkPublicWriteQuota(request, env, stub);
-          if (blocked) return blocked;
-        }
-
-        let payload: ScultaEndpointPayload;
-        try {
-          const ct = request.headers.get("Content-Type") ?? "";
-          payload = ct.includes("application/json")
-            ? (JSON.parse(rawText) as ScultaEndpointPayload)
-            : {
-                code: rawText,
-                kind: url.searchParams.get("kind") === "part" ? "part" : "slop",
-                label: url.searchParams.get("label") ?? undefined,
-                roundId: url.searchParams.get("roundId") ?? undefined,
-                partId: url.searchParams.get("partId") ?? undefined,
-                unit: url.searchParams.get("unit") ?? undefined,
-                position: parseVec3Param(url.searchParams.get("pos")),
-              };
-        } catch {
-          return jsonResponse({ error: "Invalid Sculta request payload." }, 400);
-        }
-
-        try {
-          let generatedCodePreview: string | undefined;
-          let planWarnings: readonly string[] = [];
-          if (payload.prompt && !payload.code && !payload.parts?.length) {
-            const raw = payload.prompt.trim();
-            if (!authed && raw.length > MAX_PROMPT_CHARS) {
-              return jsonResponse({ error: `Prompt exceeds ${MAX_PROMPT_CHARS} chars.` }, 400);
-            }
-            if (looksLikeScultaCode(raw)) {
-              payload = {
-                ...payload,
-                kind: payload.kind === "round" ? "slop" : (payload.kind ?? "slop"),
-                code: raw,
-                label: payload.label ?? "Custom Sculta CAD",
-              };
-              generatedCodePreview = raw;
-            } else {
-              const plan = buildScultaFromPrompt(raw, payload.kind === "slop" ? "slop" : "round");
-              planWarnings = plan.warnings ?? [];
-              if (plan.kind === "round" && plan.parts) {
-                payload = {
-                  ...payload,
-                  kind: "round",
-                  tale: plan.tale ?? raw,
-                  whisper: plan.label,
-                  parts: plan.parts.map((p) => ({ partId: p.partId, label: p.label, code: p.code })),
-                };
-                generatedCodePreview = plan.parts
-                  .map((p) => `# ${p.label}\n${p.code.trim()}`)
-                  .join("\n\n");
-              } else {
-                payload = { ...payload, kind: "slop", label: plan.label, code: plan.code };
-                generatedCodePreview = plan.code;
-              }
-            }
-          }
-
-          if ((payload.kind === "round" || Array.isArray(payload.parts)) && payload.parts?.length) {
-            if (payload.parts.length > MAX_ROUND_PARTS) {
-              return jsonResponse({ error: `Maximum ${MAX_ROUND_PARTS} parts per round.` }, 400);
-            }
-            const roundId = sanitizeId(
-              payload.roundId ?? `r-sculta-custom-${Date.now().toString(36)}`,
-            );
-            if (!roundId) return jsonResponse({ error: "Invalid roundId." }, 400);
-            const whisper = (payload.whisper ?? payload.label ?? "Sculta Custom Contraption").trim();
-            const tale = (payload.tale ?? whisper).trim();
-
-            const seenPartIds = new Set<string>();
-            const prepared: PreparedPart[] = [];
-            for (let i = 0; i < payload.parts.length; i++) {
-              const p = payload.parts[i]!;
-              if (!authed && p.code.length > MAX_SCULTA_CODE_CHARS) {
-                return jsonResponse({ error: `Part code exceeds ${MAX_SCULTA_CODE_CHARS} chars.` }, 400);
-              }
-              const partId = sanitizeId(p.partId ?? `part-${i + 1}`);
-              if (!partId || seenPartIds.has(partId)) {
-                return jsonResponse({ error: `Invalid or duplicate partId: "${p.partId ?? partId}"` }, 400);
-              }
-              seenPartIds.add(partId);
-              prepared.push({
-                partId,
-                label: (p.label ?? partId).slice(0, 64),
-                position: p.position ?? RING_SPOTS[i % RING_SPOTS.length],
-                compiled: await compileScultaScriptToGlb(p.code, {
-                  unit: p.unit ?? payload.unit ?? "m",
-                  strict: p.strict ?? payload.strict ?? false,
-                }),
-              });
-            }
-
-            return await executeCompiledRound(
-              env,
-              stub,
-              roomId!,
-              roundId,
-              tale,
-              whisper,
-              prepared,
-              { generatedCode: generatedCodePreview, warnings: planWarnings },
-            );
-          }
-
-          if (!payload.code) return jsonResponse({ error: "Provide `code` or `parts[]`." }, 400);
-          if (!authed && payload.code.length > MAX_SCULTA_CODE_CHARS) {
-            return jsonResponse({ error: `Code exceeds ${MAX_SCULTA_CODE_CHARS} chars.` }, 400);
-          }
-          const compiled = await compileScultaScriptToGlb(payload.code, {
-            unit: payload.unit ?? "m",
-            strict: payload.strict ?? false,
-          });
-          const label = (payload.label ?? "Sculta CAD Mesh").slice(0, 64);
-
-          if (payload.kind === "part" && payload.roundId) {
-            if (!authed) {
-              return jsonResponse({ error: "Cloudflare Access required for kind=part." }, 403);
-            }
-            const roundId = sanitizeId(payload.roundId);
-            const partId = sanitizeId(payload.partId ?? `p-${crypto.randomUUID().slice(0, 6)}`);
-            if (!roundId || !partId) return jsonResponse({ error: "Invalid roundId or partId." }, 400);
-            const key = `rooms/${roomId}/rounds/${roundId}/parts/${partId}.glb`;
-            const res = await postRoomEvent(stub, "parts", {
-              type: "part_yeeted",
-              roundId,
-              partId,
-              label,
-              glbKey: key,
-              glbUrl: `/artifacts/${key}`,
-              sizeMeters: compiled.sizeMeters,
-              position: payload.position,
-            });
-            const eventData = (await res.json()) as Record<string, unknown>;
-            if (!res.ok) return jsonResponse(eventData, res.status);
-            const stored = await storeGlb(env, key, toExactArrayBuffer(compiled.glbBytes));
-            return jsonResponse(
-              {
-                ...stored,
-                sizeMeters: compiled.sizeMeters,
-                verts: compiled.verts,
-                tris: compiled.tris,
-                watertight: compiled.watertight,
-                elapsedMs: compiled.elapsedMs,
-                ...eventData,
-              },
-              201,
-            );
-          }
-
-          const slopId = sanitizeId(`sculta-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`);
-          const key = `rooms/${roomId}/slop/${slopId}.glb`;
-          const stored = await storeGlb(env, key, toExactArrayBuffer(compiled.glbBytes));
-          const res = await postRoomEvent(stub, "parts", {
-            type: "slop_yeeted",
-            id: slopId,
-            label,
-            glbKey: stored.key,
-            glbUrl: stored.url,
-            scale: Number.isFinite(payload.scale) ? payload.scale : 1.0,
-            position: payload.position ?? [0, 3.3, 1.5],
-          });
-          const eventData = (await res.json()) as Record<string, unknown>;
-          if (!res.ok) await env.ARTIFACTS.delete(key);
-          return jsonResponse(
-            {
-              ...stored,
-              sizeMeters: compiled.sizeMeters,
-              verts: compiled.verts,
-              tris: compiled.tris,
-              watertight: compiled.watertight,
-              elapsedMs: compiled.elapsedMs,
-              generatedCode: generatedCodePreview,
-              warnings: planWarnings,
-              ...eventData,
-            },
-            res.ok ? 201 : res.status,
-          );
-        } catch (err) {
-          return jsonResponse({ error: String(err) }, 400);
-        }
       }
 
       if (action === "state" && request.method === "GET") {
