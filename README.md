@@ -1,13 +1,26 @@
 # `pile`
 
-Zero-chrome 3D physics workshop and multiplayer "telephone game" vehicle compiler.
+[Play Pile!](https://pile.optimuspi.workers.dev/) · [Open the 3D workshop](https://pile.optimuspi.workers.dev/?workshop)
 
-**Live:** `https://pile.optimuspi.workers.dev`
+Pip, Bleep and Momo make wishes. Tap the speaker to hear them. Watch Bolt's
+dotted line and tap the sky, click **Feed Goblin** or press **Space** to
+spend a potato and drop the build. Keep 12 things on the island at once to win.
+Potatoes are unlimited. Each browser saves its pile and best score locally.
+
+Run `pnpm dev --host 127.0.0.1` to play locally and `node --test test/pile.test.mjs`
+to exercise the physics and saves. The stacking game lives in `src/pile/`.
+The wish list and collision sizes are in `wishes.ts`, with matching SVG art
+in `Things.tsx` and optional Sound voice clips in `public/wishes/`.
+
+## 3D physics workshop and multiplayer vehicle compiler
+
+Use `?workshop` to enter the workshop. Existing links with a room query
+also open the workshop.
 
 ## How It Works (End-to-End)
 
 ```text
-  Browser (/)                              Cloudflare Worker (worker/index.ts)
+  Browser (/?workshop)                     Cloudflare Worker (worker/index.ts)
   ├─ Three.js + R3F + Rapier               ├─ /api/health
   ├─ Potato Goblin (mouth sensor)          ├─ /api/rooms/:room/seed       ──► seeded workshop rounds
   ├─ Chotu-TTS Web Worker (muted default)  ├─ /api/rooms/:room/yeet       ──► raw .glb → R2
