@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="800" height="560" viewBox="0 0 800 560">
+<title>Potato Diver • Pile</title>
+<desc>Potato Goblin pilots a potato submarine. A little pink bot offers a sprouting potato to a school of French fries.</desc>
+<defs>
+  <linearGradient id="sea" x2="0" y2="1">
+    <stop stop-color="#59f5df"/><stop offset=".5" stop-color="#269dd6"/><stop offset="1" stop-color="#4b3aa1"/>
+  </linearGradient>
+  <linearGradient id="glass" x2=".3" y2="1">
+    <stop stop-color="#d5fff9"/><stop offset="1" stop-color="#42c7e8"/>
+  </linearGradient>
+  <g id="bubble" stroke="#c8ffff" stroke-width="2" fill="#8bfafc" fill-opacity=".22">
+    <circle r="12"/><path d="M-7-3Q-6-7-2-8" stroke-width="4" stroke-linecap="round"/>
+  </g>
+  <path id="star" d="M0-15Q2-2 12 0Q2 2 0 15Q-2 2-12 0Q-2-2 0-15" fill="#fffac8" stroke="none"/>
+  <g id="kelp" fill="none" stroke="currentColor" stroke-width="13" stroke-linecap="round">
+    <path d="M0 0C-15-60 30-86 4-144M5-48Q54-61 40-98M10-79Q-22-87-21-122M0-21Q-41-41-33-75"/>
+  </g>
+  <g id="fry" stroke="#302343" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M26-1l16-12-2 24-14-9M-2-9l7-11 10 11" fill="#ff8b71"/>
+    <rect x="-32" y="-10" width="62" height="21" rx="7" fill="#ffc248"/>
+    <path d="M-23-5H20" stroke="#fff8af"/>
+    <circle cx="-21" r="2" fill="#302343"/>
+    <path d="M0 0l11-4-3 9Z" fill="#ff9a45" stroke-width="2"/>
+  </g>
+  <g id="bolt" fill="#fff4bc" stroke="#523050" stroke-width="3">
+    <circle r="6"/><path d="M-2 2L2-2"/>
+  </g>
+</defs>
+<rect width="800" height="560" fill="url(#sea)"/>
+<g fill="#dbfff0" opacity=".18">
+  <path d="M60 0h140L0 298V112ZM229 0h42L0 425ZM507 0h192L251 560H60ZM761 0h39v39L398 560Z"/>
+</g>
+<g fill="#c3fff3" opacity=".65">
+  <path d="M0 0h800v16q-80 28-156 4t-144 0-175 1-164 0T0 24Z"/>
+  <path d="M14 47q34-17 99-4-65-3-99 4m244-3q77 16 133-1-48 33-133 1m322-11q81 24 113 10-25 27-113-10"/>
+</g>
+<g color="#3655aa" opacity=".6">
+  <use xlink:href="#kelp" transform="translate(41 492) scale(1.45)"/>
+  <use xlink:href="#kelp" transform="translate(707 510) scale(.8 1.2)"/>
+  <use xlink:href="#kelp" transform="translate(143 510) scale(.7)"/>
+</g>
+<path fill="#5240a3" d="M0 433Q72 397 168 464T419 477T680 452T800 417V560H0Z"/>
+<path fill="#322464" d="M0 455Q45 419 106 474T236 501Q287 529 387 525T585 504Q628 480 696 490T800 441V560H0Z"/>
+<g color="#ff7899"><use xlink:href="#kelp" transform="translate(757 517) rotate(9)"/><use xlink:href="#kelp" transform="translate(77 529) scale(-.72 .72)"/></g>
+<g color="#a17ffa"><use xlink:href="#kelp" transform="translate(9 527) rotate(-5)"/><use xlink:href="#kelp" transform="translate(672 538) scale(.5)"/></g>
+<g fill="#8065ca">
+  <ellipse cx="140" cy="513" rx="21" ry="9"/><ellipse cx="179" cy="525" rx="9" ry="5"/><ellipse cx="576" cy="529" rx="17" ry="6"/><ellipse cx="724" cy="515" rx="31" ry="12"/>
+</g>
+<g>
+  <use xlink:href="#bubble" x="98" y="265"/><use xlink:href="#bubble" x="52" y="230"/>
+  <use xlink:href="#bubble" transform="translate(55 168) scale(1.6)"/>
+  <use xlink:href="#bubble" transform="translate(124 298) scale(.5)"/>
+  <use xlink:href="#bubble" transform="translate(116 215) scale(.5)"/>
+  <use xlink:href="#bubble" transform="translate(712 103) scale(1.4)"/>
+  <use xlink:href="#bubble" x="685" y="63"/>
+  <use xlink:href="#bubble" transform="translate(730 55) scale(.5)"/>
+  <use xlink:href="#bubble" x="435" y="126"/>
+  <use xlink:href="#bubble" transform="translate(463 90) scale(.55)"/>
+  <use xlink:href="#star" x="74" y="98"/><use xlink:href="#star" x="178" y="183"/>
+  <use xlink:href="#star" x="534" y="213"/><use xlink:href="#star" x="462" y="436"/>
+  <use xlink:href="#star" x="331" y="480"/><use xlink:href="#star" x="713" y="285"/>
+</g>
+<g stroke="#302343" stroke-width="6" stroke-linejoin="round" stroke-linecap="round">
+<g id="submarine" transform="rotate(-7 332 300)">
+  <path d="M176 270Q143 194 127 221T151 298Q116 336 139 366T177 308" fill="#ff7899"/>
+  <rect x="142" y="277" width="90" height="33" rx="15" fill="#a286d8"/>
+  <path d="M216 258Q175 270 188 328L241 336Z" fill="#5be5d7"/>
+  <path d="M256 216V125Q256 99 283 99H329V126H287V216" fill="#926ed1"/>
+  <path d="M264 158V123Q264 109 280 109H310" fill="none" stroke="#edc5ff" stroke-width="5"/>
+  <rect x="308" y="89" width="32" height="48" rx="9" fill="#fc819b"/>
+  <ellipse cx="337" cy="113" rx="10" ry="20" fill="url(#glass)"/>
+  <path fill="#f29441" d="M206 305Q195 232 266 196C300 178 328 201 379 183C457 152 521 207 523 302Q526 400 413 404C338 406 304 392 261 366Q214 346 206 305Z"/>
+  <path fill="#ffcc62" stroke="none" d="M210 288Q209 224 270 198C307 182 335 205 382 186C457 160 516 211 518 296Q484 373 384 363Q223 351 210 288Z"/>
+  <path d="M233 247Q252 212 290 211M308 212h8" stroke="#fff7aa" stroke-width="11" fill="none"/>
+  <path d="M236 313l4 6m40-85 6-1m-24 104 7 6m46 11 5 3m-67-85 5-7m233 85-6 6m-27 21-9 3m-82 4h-9" stroke="#ba6237" stroke-width="9"/>
+  <path d="M278 284C231 281 213 363 282 321Q313 305 278 284Z" fill="#ff849e"/>
+  <path d="M252 311l19-10" stroke="#ffeccc" stroke-width="5"/>
+  <circle cx="399" cy="276" r="102" fill="#9676d7"/>
+  <circle cx="399" cy="275" r="96" fill="#72efdf" stroke="none"/>
+  <circle cx="399" cy="276" r="81" fill="url(#glass)"/>
+  <g transform="translate(399 276)">
+    <use xlink:href="#bolt" y="-91"/><use xlink:href="#bolt" y="91"/>
+    <use xlink:href="#bolt" x="-91"/><use xlink:href="#bolt" x="91"/>
+    <use xlink:href="#bolt" x="-64" y="-64"/><use xlink:href="#bolt" x="64" y="-64"/>
+    <use xlink:href="#bolt" x="-64" y="64"/><use xlink:href="#bolt" x="64" y="64"/>
+    <path d="M-48 61Q-46 25 0 25Q44 26 48 61Q0 96-48 61Z" fill="#9360c7" stroke-width="4"/>
+    <g stroke-width="4.5" fill="#a7eb59">
+      <path d="M-33-6Q-65-23-74-15Q-73 20-38 25M36-6Q66-23 74-15Q73 20 42 24"/>
+      <path d="M-48 0Q-45-38-9-40L-15-55Q-4-55 7-42L23-56L20-36Q51-27 50 4C65 62-66 56-48 0Z"/>
+      <path d="M-34 3h7m58 0h7" stroke="#ff907b" stroke-width="8"/>
+      <path d="M-22-13v7m51-7v7" stroke-width="9"/>
+      <path d="M-18 7Q3 12 27 6Q8 46-18 7Z" fill="#302343"/>
+      <path d="M-8 11l6 9 4-9m10 0 5 8 4-10" fill="#fff" stroke-width="1.5"/>
+      <path d="M-38 59Q-36 36 0 36T38 59" stroke-width="9" fill="none"/>
+      <rect x="-39" y="39" width="25" height="20" rx="9"/><rect x="17" y="39" width="25" height="20" rx="9"/>
+    </g>
+    <path d="M-65-32Q-55-55-32-65M-18-70l5-1" stroke="white" stroke-width="9" fill="none"/>
+  </g>
+  <path fill="#ff7fb0" d="M309 384Q285 421 323 429L378 404Z"/>
+</g>
+<g id="pip" transform="translate(607 143) rotate(12)" stroke-width="5">
+  <path d="M-32 22l-9 22 19 10M32 22l10 22-19 10" fill="none" stroke-width="10"/>
+  <path d="M0-25V-47M-40-15H-53V8H53V-15H40" fill="#cc649f"/>
+  <path d="M0-45C-33-58-7-80 0-65C10-79 31-58 0-45Z" fill="#ff6388"/>
+  <rect x="-45" y="-35" width="90" height="67" rx="21" fill="#ff91b7"/>
+  <path d="M-32-22q5-6 15-6h12" stroke="#ffe8fa" fill="none"/>
+  <rect x="-34" y="-18" width="68" height="40" rx="14" fill="#302343"/>
+  <path d="M-23 1l7-7 7 7m18 0 7-7 7 7M-5 7q5 7 10 0" stroke="#83fff0" fill="none" stroke-width="4"/>
+  <path fill="#ffcb63" d="M-25 62Q-22 36 5 38Q34 42 25 64Q19 80-9 77T-25 62Z"/>
+  <path d="M-12 52l4-3M9 58h2M-6 67h1" stroke="#bc6638"/>
+  <path d="M3 39q-19-21-23-6 5 10 23 6 22 1 19-12-14-6-19 12" fill="#aeed54" stroke-width="3"/>
+  <circle cx="-27" cy="52" r="10" fill="#ff91b7"/><circle cx="27" cy="52" r="10" fill="#ff91b7"/>
+</g>
+</g>
+<g id="school-of-fries">
+  <use xlink:href="#fry" transform="translate(631 284) rotate(37)"/>
+  <use xlink:href="#fry" transform="translate(693 344) rotate(28) scale(1.15)"/>
+  <use xlink:href="#fry" transform="translate(624 385) rotate(51) scale(.78)"/>
+  <use xlink:href="#fry" transform="translate(555 424) rotate(16)"/>
+  <use xlink:href="#fry" transform="translate(585 332) rotate(66) scale(.68)"/>
+</g>
+</svg>

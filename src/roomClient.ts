@@ -1,3 +1,4 @@
+import { parsePair } from "../shared/insideOut";
 import PartySocket from "partysocket";
 import type {
   ClientMessage,
@@ -26,7 +27,11 @@ export interface RoomCallbacks {
   onGoblinCough: (msg: GoblinCoughMessage) => void;
 }
 
+const query = new URLSearchParams(window.location.search);
+export const pair = parsePair(query.get("pair"), query.get("seat"));
+
 export function getRoomId(): string {
+  if (pair) return pair.id + "-" + pair.seat;
   const params = new URLSearchParams(window.location.search);
   const raw = params.get("room")?.trim() || "village";
   return raw.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48) || "village";

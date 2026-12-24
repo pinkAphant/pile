@@ -1,3 +1,4 @@
+import { decodePulse, type Seat } from "../shared/insideOut";
 import { Server, type Connection, type ConnectionContext, type WSMessage } from "partyserver";
 import type {
   BotRole,
@@ -15,6 +16,9 @@ import type {
 
 interface ConnectionMeta {
   role: BotRole;
+  link?: Seat;
+  lastMotion?: number;
+  lastEvent?: number;
 }
 
 type RoundRow = {
@@ -358,6 +362,11 @@ export class VillageRoom extends Server<Env> {
     const url = new URL(ctx.request.url);
     const role = parseRole(url.searchParams.get("role"));
 
+    const link = url.searchParams.get("link");
+    if (role === "player" && (link === "driver" || link === "engine")) {
+      connection.setState({ role, link });
+      return;
+    }
     connection.setState({ role });
     if (role === "player") {
       this.ensureInitialWorkshopSeed();
@@ -373,6 +382,21 @@ export class VillageRoom extends Server<Env> {
       return;
     }
 
+    const peer = connection.state as ConnectionMeta | null;
+    if (peer?.link) {
+      const pulse = decodePulse(peer.link, message);
+      if (!pulse) return;
+      const key = pulse.type === "motion" ? "lastMotion" : "lastEvent";
+      const now = Date.now();
+      if (now - (peer[key] ?? 0) < (key === "lastMotion" ? 65 : 650)) return;
+      connection.setState({ ...peer, [key]: now });
+      const packet = JSON.stringify(pulse);
+      for (const other of this.getConnections<ConnectionMeta>()) {
+        if (other.state?.link && other.state.link !== peer.link) other.send(packet);
+      }
+      return;
+    }
+
     let parsed: ClientMessage;
     try {
       parsed = JSON.parse(message) as ClientMessage;
@@ -381,8 +405,7 @@ export class VillageRoom extends Server<Env> {
       return;
     }
 
-    const meta = connection.state as ConnectionMeta | null;
-    const role = meta?.role ?? "player";
+    const role = peer?.role ?? "player";
     const result = this.handleEvent(role, parsed);
     if (!result.ok) {
       this.sendError(connection, result.error);
@@ -483,6 +506,7 @@ export class VillageRoom extends Server<Env> {
     buildMsg: (role: BotRole) => ServerMessage | null
   ): void {
     for (const conn of this.getConnections<ConnectionMeta>()) {
+      if (conn.state?.link) continue;
       const role = conn.state?.role ?? "player";
       const msg = buildMsg(role);
       if (msg) {

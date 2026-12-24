@@ -119,8 +119,10 @@ async function getAccessKey(issuer: string, kid: string): Promise<CryptoKey | nu
  */
 async function isAccessAuthorized(request: Request, url: URL, env: PileEnv): Promise<boolean> {
   if (request.headers.get("X-Pile-Public-Only") === "1") return false;
+  // In local Vite, workerd also sets CF-Connecting-IP on loopback requests.
+  const ip = request.headers.get("CF-Connecting-IP");
   if (
-    !request.headers.get("CF-Connecting-IP") &&
+    (!ip || (import.meta.env.DEV && (ip === "127.0.0.1" || ip === "::1"))) &&
     (url.hostname === "127.0.0.1" || url.hostname === "localhost")
   ) {
     return true;

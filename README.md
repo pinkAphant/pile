@@ -17,6 +17,30 @@ in `Things.tsx` and optional Sound voice clips in `public/wishes/`.
 Use `?workshop` to enter the workshop. Existing links with a room query
 also open the workshop.
 
+## Pile, All the Way Down
+
+Run `pnpm dev --host 127.0.0.1` and open [Route 106](http://127.0.0.1:8000/?pair=route106).
+Use a different pair name for each game. Names accept 1–36 letters, digits, underscores or hyphens.
+Use `?workshop` for the original workshop.
+
+| Seat | Shared keyboard | What happens |
+| --- | --- | --- |
+| Outside pickup | WASD, H | Drive the sky. Corner to send the village cargo rolling. H gives the Turnip Wizard a prophecy and launches the cargo. |
+| Engine village | Arrows, E, J | Walk as Potato Goblin. E boards the pickup. J kicks the outside truck forward and gives it three seconds of extra thrust. |
+| Engine circuit | Arrows, Space | Drive the gold gates in order and return to the plaza to give the outside player 15 seconds of extra thrust. Space brakes. |
+
+The two views have independent Rapier worlds. For separate keyboards, open the
+[driver](http://127.0.0.1:8000/?pair=route106&seat=driver) and
+[engine](http://127.0.0.1:8000/?pair=route106&seat=engine) URLs in separate windows.
+Both use normal Pile movement keys and H sends the signal for the current seat.
+Keep both windows visible so the browser runs both simulations.
+
+The paired workshops keep their own inventories. A separate PartySocket carries
+bounded acceleration and short events. No motion is stored. The village stops
+applying motion after 450 ms without a sample. The link trusts the engine
+client to report laps. Run `node --test test/insideOut.test.mjs` to check the
+message directions, bounds and gate order.
+
 ## How It Works (End-to-End)
 
 ```text

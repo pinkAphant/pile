@@ -36,6 +36,7 @@ import {
 import { ECCTRL_EXCLUDE_RAY_USERDATA } from "@pinkaphant/kolmo/shatter";
 import { EcctrlAnimationStateController } from "@pinkaphant/ecctrl";
 import type { PersistentPileItem } from "../shared/protocol";
+import { InsideOut } from "./InsideOut";
 import { PotatoGoblin, SeatedPotatoDriver } from "./PotatoGoblin";
 import { PromptForgeBar } from "./PromptForgeBar";
 import { PileWebMcpRegistrar } from "./pileWebMcp";
@@ -47,6 +48,7 @@ import {
 } from "./khrPileCompiler";
 import {
   connectVillageRoom,
+  pair,
   requestNextWorkshopRound,
   sendGoblinEat,
 } from "./roomClient";
@@ -338,6 +340,7 @@ function WorkshopScene({
         size={[PILE_TERRAIN_SIZE_M, PILE_TERRAIN_SIZE_M]}
       />
       <RoadRibbon road={layout.road} />
+      {pair && <InsideOut pair={pair} layout={layout} parts={partBodiesRef} />}
       <Settlement batches={layout.batches} />
       <Water level={PILE_WATER_LEVEL_M} />
 
@@ -351,6 +354,7 @@ function WorkshopScene({
         id="workshop-pickup"
         label="Workshop Pickup"
         src="/models/grove_pickup.glb"
+        defaultPiloted={pair?.seat === "driver"}
         position={layout.pickupPose.position}
         quaternion={layout.pickupPose.quaternion}
         buoyant
@@ -568,7 +572,7 @@ export default function App() {
           mouthAnchorRef={mouthAnchorRef}
         />
       </Game>
-      <PromptForgeBar />
+      {!(pair && window.self !== window.top) && <PromptForgeBar />}
     </div>
   );
 }
